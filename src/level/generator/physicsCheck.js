@@ -8,7 +8,7 @@
  * the planned aim point, brakes once it touches the target, and must land on
  * the target without dying. Runs headless (no DOM).
  */
-import { Vec2 } from 'planck';
+import { Vec2 } from '../../../vendor/planck.mjs';
 import { CONFIG as C } from '../../config.js';
 import { wrapX, wrapDelta } from '../../core/wrap.js';
 import { emptyFrame } from '../../input/input.js';

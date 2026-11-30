@@ -31,6 +31,7 @@ export class Hud {
       <div class="hud-top-left">
         <div class="hud-title">Bonkers <span></span></div>
         <div class="hud-stats"><span class="hud-deaths">Deaths 0</span></div>
+        <div class="hud-mods"></div>
         <pre class="hud-debug"></pre>
       </div>
       <div class="hud-timer" hidden>
@@ -42,8 +43,10 @@ export class Hud {
         <button class="hud-tune" type="button" title="Tuning panel (\`)">⚙</button>
       </div>
       <div class="hud-progress" hidden><div class="hud-progress-fill"></div><div class="hud-progress-ball"></div></div>
+      <div class="hud-wait" hidden>Generating…</div>
       <div class="hud-map-hint" hidden>MAP VIEW: scroll or drag to look around (Shift+scroll: sideways) · M to return</div>
       <div class="hud-goal" hidden>GOAL!<div class="hud-goal-time"></div><small>R retry · N new stage · Esc menu</small></div>
+      <div class="hud-over" hidden>RUN OVER<div class="hud-over-depth"></div><small>R new run (same seed) · N new seed · Esc menu</small></div>
       <div class="hud-hint">A/D move · Space jump (hold = higher) · R restart · Esc menu · M map · G paths · F fly · \` tuning</div>
     `;
     parent.appendChild(this.root);
@@ -53,7 +56,11 @@ export class Hud {
     this.deathsEl = $('.hud-deaths');
     this.goalEl = $('.hud-goal');
     this.goalTimeEl = $('.hud-goal-time');
+    this.overEl = $('.hud-over');
+    this.overDepthEl = $('.hud-over-depth');
+    this.modsEl = $('.hud-mods');
     this.mapHintEl = $('.hud-map-hint');
+    this.waitEl = $('.hud-wait');
     this.timerEl = $('.hud-timer');
     this.timeEl = $('.hud-time');
     this.bestEl = $('.hud-best');
@@ -86,12 +93,24 @@ export class Hud {
     const mode = game.mode;
     this.set(this.deathsEl, 'deaths', `Deaths ${game.deaths}`);
 
-    // Stage: timer, best time, depth progress.
+    // Stage: timer, best time, depth progress. Infinite: depth, best depth.
     const timed = typeof mode.time === 'function';
-    if (this.timerEl.hidden === timed) {
-      this.timerEl.hidden = !timed;
-      this.progressEl.hidden = !timed;
+    const deep = typeof mode.depth === 'function';
+    if (this.timerEl.hidden === (timed || deep)) this.timerEl.hidden = !(timed || deep);
+    if (this.progressEl.hidden === timed) this.progressEl.hidden = !timed;
+    if (deep) {
+      this.set(this.timeEl, 'time', `${Math.floor(mode.depth(game))}`);
+      this.set(this.bestEl, 'best', `depth · best ${mode.best == null ? '–' : Math.floor(mode.best)}`);
+      // Infinite: waiting for the generator (start, restart, or extreme speed).
+      const waiting = !!mode.waiting;
+      if (waiting === this.waitEl.hidden) this.waitEl.hidden = !waiting;
+      const over = !!mode.over;
+      if (over === this.overEl.hidden) this.overEl.hidden = !over;
+      if (over) {
+        this.set(this.overDepthEl, 'overDepth', `Depth ${Math.floor(mode.maxDepth)}${mode.newBest ? '  ·  New best!' : mode.usedFlight ? '  ·  (flight used, not recorded)' : `  ·  best ${Math.floor(mode.best ?? 0)}`}`);
+      }
     }
+    this.updateModifiers(game.player);
     if (timed) {
       this.set(this.timeEl, 'time', formatTime(mode.time(game)));
       this.set(this.bestEl, 'best', `Best ${formatTime(mode.best)}`);
@@ -126,6 +145,26 @@ export class Hud {
     if (this.timer < DEBUG_INTERVAL) return;
     this.timer = 0;
     this.updateDebug(game);
+  }
+
+  /** Owned modifiers: icon, stacks, and a cooldown for the active ones. */
+  updateModifiers(player) {
+    const mods = player.modifiers;
+    const cd = player.cooldowns ?? {};
+    const parts = mods.map((m) => {
+      const left = m.def.id === 'groundPound' ? cd.groundPound : m.def.id === 'airBrake' ? cd.airBrake : 0;
+      return `${m.def.id}:${m.stacks}:${left > 0 ? left.toFixed(1) : ''}`;
+    });
+    const key = parts.join('|');
+    if (this.shown.mods === key) return;
+    this.shown.mods = key;
+    this.modsEl.innerHTML = mods
+      .map((m, i) => {
+        const left = parts[i].split(':')[2];
+        const keyHint = m.def.active === 'down' ? 'S' : m.def.active === 'brake' ? 'Q' : '';
+        return `<span class="hud-mod${left ? ' cooling' : ''}" title="${m.def.name}: ${m.def.describe(m.stacks)}">${m.def.icon}${m.stacks > 1 ? `<b>×${m.stacks}</b>` : ''}${keyHint ? `<i>${left || keyHint}</i>` : ''}</span>`;
+      })
+      .join('');
   }
 
   updateDebug(game) {

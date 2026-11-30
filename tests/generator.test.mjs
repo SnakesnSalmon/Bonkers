@@ -34,7 +34,7 @@ test('every generated stage validates: completable, no failed transitions, sane 
     for (const e of st.debug.edges) assert.ok(e.from && e.to, `${seed}: every remaining transition joins two live platforms`);
     const live = new Set(st.platforms);
     for (const e of st.debug.edges) assert.ok(live.has(e.from) && live.has(e.to), `${seed}: no transition to a pruned platform`);
-    assert.ok(ms < 3000, `${seed}: generated in ${ms.toFixed(0)} ms`);
+    assert.ok(ms < 5000, `${seed}: generated in ${ms.toFixed(0)} ms`); // generous: test files run in parallel
     assert.ok(r.platforms > 40, `${seed}: ${r.platforms} platforms`);
 
     const goal = st.platforms.find((p) => p.kind === 'goal');

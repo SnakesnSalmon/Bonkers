@@ -8,10 +8,11 @@ import { CONFIG as C } from '../config.js';
 import { drawBall } from '../render/renderer.js';
 import { loadProfile, saveProfile, cleanName, getBestTime, saveSetting } from '../core/storage.js';
 import { dailySeed } from '../modes/stageMode.js';
+import { getBestDepth } from '../modes/infiniteMode.js';
 import { formatTime } from './hud.js';
 
 export class Menu {
-  /** @param {{onStage:(seed:string)=>void, onDaily:()=>void}} opts */
+  /** @param {{onStage:(seed:string)=>void, onDaily:()=>void, onInfinite:(seed:string)=>void}} opts */
   constructor(parent, opts) {
     this.profile = loadProfile();
     const today = dailySeed();
@@ -30,7 +31,7 @@ export class Menu {
             <input name="seed" placeholder="seed (optional)" maxlength="24" spellcheck="false" autocomplete="off" />
           </div>
           <button type="button" data-cmd="daily">Daily <small>${today.replace('daily-', '')} · best ${formatTime(dailyBest)}</small></button>
-          <button type="button" disabled>Infinite <small>coming soon</small></button>
+          <button type="button" data-cmd="infinite">Infinite <small>best depth ${getBestDepth() == null ? '–' : Math.floor(getBestDepth())} · uses the seed box too</small></button>
           <button type="button" disabled>Party <small>coming soon</small></button>
           <button type="button" data-cmd="settings">Settings</button>
         </div>
@@ -93,6 +94,7 @@ export class Menu {
       const cmd = e.target.closest('[data-cmd]')?.dataset.cmd;
       if (cmd === 'stage') startStage();
       if (cmd === 'daily') opts.onDaily();
+      if (cmd === 'infinite') opts.onInfinite(seedInput.value.trim());
       if (cmd === 'settings') $('.menu-settings').hidden = !$('.menu-settings').hidden;
     });
 

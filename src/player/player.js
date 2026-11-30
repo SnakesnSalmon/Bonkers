@@ -27,7 +27,7 @@
  * ramps and walls the impact is also capped at the fall speed, so they only
  * ever ease an impact; ceilings use the plain rule (see config, death section).
  */
-import { Vec2, Circle } from 'planck';
+import { Vec2, Circle } from '../../vendor/planck.mjs';
 import { CONFIG as C } from '../config.js';
 import { computePlayerStats } from '../modifiers/stats.js';
 import { forEachTouchingContact } from '../physics/world.js';
@@ -92,6 +92,10 @@ export class Player {
     this.jumpDir = { x: 0, y: 1 };
     this.jumpBase = 0; // velocity along jumpDir the ball already had at takeoff
     this.prevJumpInput = false;
+    this.prevDownInput = false;
+    this.prevBrakeInput = false;
+    this.airJumpsLeft = 0; // Double Jump: refilled on landing
+    this.cooldowns = { groundPound: 0, airBrake: 0 }; // seconds left
     this.contactCount = 0;
     const p = this.body.getPosition();
     this.prevX = p.x;
@@ -256,14 +260,55 @@ export class Player {
     if (this.grounded && s.rollingDamping > 0) this.applyRollingDamping(s, dt);
 
     // Jump (grounded or within coyote time; buffered presses count).
+    // Otherwise, in mid-air, a fresh press uses an air jump (Double Jump).
     const canJump = (this.grounded || this.coyoteTimer > 0) && this.groundLockout <= 0;
     if (this.jumpBufferTimer > 0 && canJump) this.startJump(s);
+    else if (jumpPressed && !this.grounded && this.airJumpsLeft > 0) this.airJump(s);
     if (this.jumpActive) this.updateVariableJump(frame.jump, s, dt);
+
+    this.updateAbilities(frame, s, dt);
 
     // Timers.
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     this.groundLockout = Math.max(0, this.groundLockout - dt);
     if (!this.grounded) this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+  }
+
+  /** Double Jump: a straight-up jump in mid-air at DOUBLE_JUMP_VELOCITY. */
+  airJump(s) {
+    const v = this.body.getLinearVelocity();
+    this.body.setLinearVelocity(new Vec2(v.x, Math.max(v.y, s.airJumpVelocity)));
+    this.airJumpsLeft--;
+    this.jumpBufferTimer = 0;
+    this.jumpActive = false;
+    this.jumpCount++;
+  }
+
+  /**
+   * Ground Pound (down, mid-air): slam down at GROUND_POUND_VELOCITY; the
+   * landing still goes through the impact rule. Air Brake (Q, mid-air):
+   * velocity x AIR_BRAKE_VELOCITY_MULT. Each has its own cooldown.
+   */
+  updateAbilities(frame, s, dt) {
+    const downPressed = frame.down && !this.prevDownInput;
+    const brakePressed = frame.brake && !this.prevBrakeInput;
+    this.prevDownInput = frame.down;
+    this.prevBrakeInput = frame.brake;
+    const cd = this.cooldowns;
+    cd.groundPound = Math.max(0, cd.groundPound - dt);
+    cd.airBrake = Math.max(0, cd.airBrake - dt);
+    if (this.grounded) return;
+    if (downPressed && s.groundPound && cd.groundPound <= 0) {
+      const v = this.body.getLinearVelocity();
+      this.body.setLinearVelocity(new Vec2(v.x, Math.min(v.y, -s.groundPoundVelocity)));
+      this.jumpActive = false;
+      cd.groundPound = s.groundPoundCooldown;
+    }
+    if (brakePressed && s.airBrake && cd.airBrake <= 0) {
+      const v = this.body.getLinearVelocity();
+      this.body.setLinearVelocity(new Vec2(v.x * s.airBrakeMult, v.y * s.airBrakeMult));
+      cd.airBrake = s.airBrakeCooldown;
+    }
   }
 
   postStep(_dt) {
@@ -358,8 +403,11 @@ export class Player {
     const along = v.x * dx + v.y * dy;
     // Keep any velocity the ball already has along the jump direction
     // (e.g. rolling up a ramp), drop velocity INTO the surface, then add the jump.
+    // Ramp Launcher adds power when jumping off a slope.
+    const onSlope = n.y < Math.cos(C.modifiers.RAMP_LAUNCHER_MIN_SLOPE * DEG);
+    const power = s.jumpMax * (onSlope ? s.slopeJumpMult : 1);
     const base = Math.max(along, 0);
-    const dv = base + s.jumpMax - along;
+    const dv = base + power - along;
     this.body.setLinearVelocity(new Vec2(v.x + dx * dv, v.y + dy * dv));
 
     this.jumpActive = true;
@@ -417,6 +465,7 @@ export class Player {
       this.groundNormal = best;
       this.lastGroundNormal = best;
       this.coyoteTimer = this.stats.coyoteTime;
+      this.airJumpsLeft = this.stats.airJumps;
       /** The platform the ball is standing on (goal detection etc.). */
       this.groundPlatform = bestBody?.getUserData()?.platform ?? null;
     } else {

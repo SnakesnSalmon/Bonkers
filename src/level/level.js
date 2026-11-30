@@ -6,7 +6,7 @@
  * "ghost" bodies offset by ±STAGE_WIDTH, so the ball (whose x is always kept in
  * [0, STAGE_WIDTH)) collides seamlessly across the edge.
  */
-import { Vec2, Polygon } from 'planck';
+import { Vec2, Polygon } from '../../vendor/planck.mjs';
 import { CONFIG as C } from '../config.js';
 
 export class Level {
@@ -22,6 +22,8 @@ export class Level {
     this.world = world;
     this.name = def.name ?? 'level';
     this.platforms = [];
+    /** platform -> its bodies in THIS world (a Platform can be in several worlds at once). */
+    this.bodies = new Map();
     this.spawn = { ...def.spawn };
     this.labels = def.labels ?? [];
     /** Generator debug data (path guides, trajectories) and report, if generated. */
@@ -38,12 +40,14 @@ export class Level {
     const { minX, maxX, minY, maxY } = platform.bounds;
     // Every copy (offset k * W) that reaches into the band the ball can
     // occupy, [-margin, W + margin], gets a physics body.
+    const bodies = [];
     for (let k = -2; k <= 2; k++) {
       const lo = minX + k * W;
       const hi = maxX + k * W;
       if (hi < -margin || lo > W + margin) continue;
-      platform.bodies.push(this.createBody(platform, k * W));
+      bodies.push(this.createBody(platform, k * W));
     }
+    this.bodies.set(platform, bodies);
     this.platforms.push(platform);
     this.bottomY = Math.min(this.bottomY, minY);
     this.topY = Math.max(this.topY, maxY);
@@ -65,11 +69,17 @@ export class Level {
     for (const p of this.platforms) p.update(dt);
   }
 
+  /** Take a platform out of this level (Infinite mode drops chunks far above). */
+  removePlatform(platform) {
+    for (const b of this.bodies.get(platform) ?? []) this.world.destroyBody(b);
+    this.bodies.delete(platform);
+    const i = this.platforms.indexOf(platform);
+    if (i >= 0) this.platforms.splice(i, 1);
+  }
+
   destroy() {
-    for (const p of this.platforms) {
-      for (const b of p.bodies) this.world.destroyBody(b);
-      p.bodies = [];
-    }
+    for (const bodies of this.bodies.values()) for (const b of bodies) this.world.destroyBody(b);
+    this.bodies.clear();
     this.platforms = [];
   }
 }

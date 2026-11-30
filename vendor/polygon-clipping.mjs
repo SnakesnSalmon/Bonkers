@@ -1,5 +1,5 @@
-import SplayTree from 'splaytree';
-import { orient2d } from 'robust-predicates';
+import SplayTree from './splaytree.mjs';
+import { orient2d } from './robust-predicates/index.js';
 
 /**
  * A bounding box has the format:

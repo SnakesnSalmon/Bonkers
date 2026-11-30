@@ -5,7 +5,7 @@ around like a cylinder, rolling, jumping and dropping from platform to platform.
 Physics by [Planck.js](https://github.com/piqnt/planck.js) (a Box2D port), at a
 fixed timestep so runs are deterministic.
 
-**Status: Milestone 4.** Ball physics, movement, variable jump, air control and
+**Status: Milestone 5.** Ball physics, movement, variable jump, air control and
 horizontal wrap-around with keyboard and touch input (Milestone 1);
 impact-based death, the death effect, full restart and the fall-danger warning
 (Milestone 2); and the seeded stage generator: paths that branch, cross, merge
@@ -13,7 +13,9 @@ and wrap, compound platform shapes with landing surfaces, side-by-side choices,
 momentum gaps, shortcuts, and a fairness check verified in the real physics
 engine (Milestone 3); and complete Stage mode: main menu (name, ball color
 with a live preview, settings), timer, local best times, depth progress and
-the daily seed (Milestone 4).
+the daily seed (Milestone 4); and Infinite mode: an endless descent streamed
+chunk by chunk with a difficulty ramp, depth score and local best depth, and
+perk popups that add modifiers to the ball (Milestone 5).
 
 ## Run locally
 
@@ -32,14 +34,15 @@ Then open http://localhost:5173. (Any static server works. ES modules don't load
 from `file://`, so opening `index.html` directly won't work.)
 
 The page opens on the **main menu** (name, ball color, Stage with optional
-seed, Daily, Settings). Each game is a URL, so you can also link straight to one:
+seed, Daily, Infinite, Settings). Each game is a URL, so you can also link straight to one:
 
 - `http://localhost:5173/?seed=hello`: the generated stage for that seed (any
   text or number).
 - `http://localhost:5173/?daily=1`: today's daily stage (seed from the UTC date).
+- `http://localhost:5173/?infinite=1&seed=hello`: an Infinite run on that seed.
 - `http://localhost:5173/?level=test`: the hand-made test level. It is laid
   out for a 60-wide stage, so it uses `debug.TEST_LEVEL_STAGE_WIDTH` instead of
-  `world.STAGE_WIDTH` (180).
+  `world.STAGE_WIDTH` (240).
 
 ```powershell
 npm test
@@ -48,9 +51,11 @@ npm test
 runs headless checks of the movement model (speed cap, acceleration,
 counter-steer, air control, jump heights, coyote/buffer, seamless wrap,
 determinism), of the death rule (flat vs. slope landings, walls, free fall,
-continuous collision, restart timing), and of the generator (determinism, 23
+continuous collision, restart timing), of the generator (determinism, 23
 seeds validated, geometry sanity, and a real-physics replay proving each
-stage's goal is reachable).
+stage's goal is reachable), and of Infinite mode (streaming determinism,
+bounded memory, the difficulty ramp, a real-physics route through 10 chunks,
+no dead ends handed to the game, perks and modifiers).
 
 ```powershell
 node tools/gen-report.mjs hello 42
@@ -64,16 +69,16 @@ prints generation reports (platforms, paths, branches, merges, shortcuts, time).
 | --- | --- | --- |
 | Move | A/D or ←/→ | ◀ ▶ |
 | Jump (hold = higher) | Space / W / ↑ | JUMP |
-| Restart | R | — |
+| Restart (Infinite: new run, same seed) | R | — |
 | Back to the main menu | Esc | ☰ button |
-| New random stage | N | (main menu) |
+| New random seed (Stage or Infinite) | N | (main menu) |
 | Map view (zoomed out; scroll or drag to look around, Shift+scroll sideways) | M | — |
 | Generator overlay (paths, trajectories) | G | — |
 | Debug flight: float through platforms, steer with move/jump/down (`debug.FLIGHT_SPEED`) | F | — |
 | Tuning panel | ` (backquote) | ⚙ button |
 | Use item (Milestone 6) | E / Shift | ITEM |
-| Ground pound / air brake (Milestone 5, when owned) | S/↓ · Q | ▼ · BRAKE |
-| Choose perk (Milestone 5) | 1 / 2 / 3 | tap a card |
+| Ground pound / air brake (when owned) | S/↓ · Q | ▼ · BRAKE (appear once owned) |
+| Choose perk | 1 / 2 / 3 or click | tap a card |
 
 Touch buttons appear automatically on touch screens (multi-touch: move and jump
 at the same time; slide between ◀ and ▶). Set `ui.TOUCH_CONTROLS` to `'always'`
@@ -113,7 +118,7 @@ that will be documented then.)
 ## Project layout
 
 ```
-index.html, style.css     page shell (import map points the libraries at vendor/)
+index.html, style.css     page shell (modules import vendor/ by relative path, so Web Workers can too)
 src/
   config.js               ALL tunable values, grouped by section
   main.js                 browser entry: wiring + fixed-timestep loop
@@ -122,24 +127,26 @@ src/
   core/rng.js             seeded PRNG (mulberry32); never Math.random()
   physics/world.js        Planck world creation, stepping, contact helpers
   player/player.js        ball body, movement, jump, ground detection, wrap, impact/death rule
-  modifiers/stats.js      effective player stats (base config + modifiers later)
+  modifiers/               modifier definitions (data), stat computation, perk rolls
   input/                  InputFrame per tick; keyboard + multi-touch sources
   level/level.js          builds platform bodies + wrap ghost bodies
   level/testLevel.js      hand-made test level (?level=test)
   level/generator/        seeded stage generator:
     stageGenerator.js       paths, branch/cross/merge, side-by-side, momentum gaps, shortcuts, goal, validation
+    infiniteGenerator.js    the same generator streamed chunk by chunk, with the difficulty ramp
+    infiniteWorker.js       runs the Infinite generator in a Web Worker (no frame hitches)
     fairness.js             base-ball trajectory estimates (run-up, jump, air steering, impact rule, sliding)
     physicsCheck.js         replays transitions in the real physics engine
     profiles.js             normal/hard difficulty profiles + interpolation
     geometry.js             polygon math
     spatialIndex.js         wrapped spatial queries
   platforms/              platform model (kind, surfaceType, update hook), primitives, compound shapes
-  modes/                  mode logic, separate from the core: test level, stage (daily/infinite later)
+  modes/                  mode logic, separate from the core: test level, stage (+ daily), infinite
   render/                 camera (smooth follow across the wrap, fall lookahead), canvas renderer, death effect, fall-danger desaturation
   audio/audio.js          Web Audio: speed whoosh
-  ui/                     main menu, HUD (timer, best, deaths, depth bar, debug readout), live tuning panel
-  core/storage.js         local saves: profile (name, color), settings, best times
-tests/                    node:test checks of movement, death and the generator
+  ui/                     main menu, HUD (timer/depth, best, deaths, depth bar, modifiers, debug readout), perk popup, live tuning panel
+  core/storage.js         local saves: profile (name, color), settings, best times, best depth
+tests/                    node:test checks of movement, death, the generator and Infinite mode
 tools/                    dev server, vendor script, generation report
 vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree, robust-predicates),
                           poly-decomp 0.3.0; MIT / Unlicense, licenses in vendor/
@@ -211,6 +218,53 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
 - **HUD.** Mode and seed, timer, best time, deaths, and a depth bar (top of the
   stage to the goal) on the right.
 
+## Design notes (Milestone 5)
+
+- **Streaming.** The Infinite generator is the Stage generator run chunk by
+  chunk (`CHUNK_HEIGHT` tall) with no goal. Chunk k is handed to the game only
+  once every path reaches two chunks further down, each transition leaving it
+  has been validated and replayed in real physics, and its dead ends are
+  pruned. It never changes after that. The game adds chunk k to the physics
+  world when the ball is `INFINITE_LOOKAHEAD_CHUNKS` chunks above it, and
+  removes chunks `INFINITE_RELEASE_CHUNKS` above the ball. Those moments depend
+  only on the ball's depth, so a seed plays the same every time.
+- **Web Worker.** Producing a chunk takes 30–100 ms, too long for one frame,
+  so in the browser it runs in a Web Worker (`infiniteWorker.js`), far ahead of
+  the ball (roughly 15× faster than the ball can fall). The game only adds
+  finished chunks. If a chunk is ever needed before it arrives, the game
+  pauses ("Generating…") instead of stuttering. Without workers (Node tests)
+  it generates in the page in small slices (`INFINITE_GEN_BUDGET_MS`). The
+  opening chunks are kept, so R (new run on the same seed) is instant.
+- **No dead ends across chunks.** A platform counts as alive only if it still
+  leads to a path that is being extended. A path may end as a dead end only if
+  nothing already handed to the game depends on it. If a transition fails the
+  physics replay after the chunk above went out, the cut-off chain is
+  reconnected to a nearby platform, or a path restarts from its end
+  (`INFINITE_MAX_REVIVES`). In the very rare case that neither works, the
+  platform is taken back out of the game with the next chunk, while the ball
+  is still at least a chunk above it.
+- **Difficulty ramp.** d = 1 − exp(−depth / `INFINITE_DIFFICULTY_SCALE`).
+  Normal paths use profile d (normal → hard), shortcuts go from hard up to
+  `INFINITE_HARD_EXTRAPOLATION`, and the number of paths grows with d.
+- **Score.** Depth (units below the start), with the local best depth saved
+  (`bonkers.bestDepth`). Death ends the run (checkpoint respawns come with
+  items in Milestone 6). Runs that used debug flight aren't recorded.
+- **Perks.** At `PERK_FIRST_DEPTH`, then at intervals growing by
+  `PERK_INTERVAL_GROWTH`, the game pauses with `PERK_CHOICE_COUNT` cards,
+  rolled from their own seeded stream (weighted by `RARITY_WEIGHTS`, no
+  duplicates, `MODIFIER_MAX_STACK` respected). Only modifiers for now; items
+  and upgrades join the pool in Milestone 6. Every run starts with the base ball.
+- **Modifiers** (18, data-driven in `modifiers/definitions.js`): Heavyweight,
+  Featherweight, Grippy, Rubber Shell, Compact, Momentum Keeper, Quick Start,
+  Overdrive, Air Steering, Strong Brakes, Spring Legs, Double Jump, Long Coyote,
+  Ramp Launcher, Ground Pound, Reinforced Shell, Air Brake, Danger Sense.
+  Owned ones show as chips on the HUD (with cooldowns for the active ones).
+  Danger Sense marks the predicted landing spot and how hard it will hit.
+- **Convex decomposition cap.** The exact decomposition (a fallback) takes
+  exponential time in an outline's concave corners; one shape took 77 s. It
+  now runs only up to `EXACT_DECOMP_MAX_REFLEX` corners, and plain
+  triangulation covers the rest.
+
 ## Design notes (Milestone 3)
 
 - **Paths.** Chains of platforms: leave one over an edge (or jump from a safe
@@ -253,11 +307,10 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
 All values from the spec's config list exist in `config.js`. Used so far:
 `world.*`, `ball.*`, `movement.*`, `jump.*`, `death.*`, `paths.*`,
 `shortcuts.*`, `difficulty.*`, `platforms.*`, `generation.*`, `audio.*`,
-`camera.*`, `ui.*`, `render.*`, `debug.*` and `player.*`.
+`camera.*`, `ui.*`, `render.*`, `debug.*`, `player.*`, `modifiers.*`, most of
+`perks.*` and the streaming/difficulty part of `infinite.*`.
 
 | Not used yet | Milestone |
 | --- | --- |
-| `infinite.INFINITE_DIFFICULTY_SCALE`, `infinite.INFINITE_HARD_EXTRAPOLATION` | 5 |
-| `perks.*`, `modifiers.*` | 5 |
-| `items.*`, `infinite.ASSIST_*`, `infinite.MAX_FAIRNESS_MARGIN` | 6 |
+| `items.*`, `perks.PERK_CATEGORY_WEIGHTS` (items/upgrades), `infinite.ASSIST_*`, `infinite.MAX_FAIRNESS_MARGIN` | 6 |
 | `party.*` | 8 |

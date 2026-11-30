@@ -81,6 +81,22 @@ body {
   display: none;
 }
 
+.hud-wait {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  font: 600 15px system-ui, sans-serif;
+  color: rgba(230, 233, 255, 0.9);
+  pointer-events: none !important;
+}
+.hud-wait[hidden] {
+  display: none;
+}
+
 .hud-goal {
   position: absolute;
   left: 50%;
@@ -531,4 +547,148 @@ body.touch-ui .hud-hint {
   font-size: 12px;
   opacity: 0.55;
   text-align: center;
+}
+
+/* ------------------------------------------------- Infinite: perks, mods */
+
+.perk-popup {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 16px;
+  background: rgba(8, 10, 22, 0.72);
+}
+.perk-popup[hidden] {
+  display: none;
+}
+.perk-title {
+  font: 800 22px system-ui, sans-serif;
+  text-shadow: 0 2px 0 #000;
+}
+.perk-cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.perk-card {
+  position: relative;
+  width: 200px;
+  min-height: 210px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 14px;
+  color: #e6e9ff;
+  background: rgba(20, 24, 48, 0.95);
+  border: 3px solid var(--rarity);
+  border-radius: 14px;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--rarity) 35%, transparent);
+  cursor: pointer;
+  font: 14px system-ui, sans-serif;
+  text-align: center;
+}
+.perk-card:hover,
+.perk-card:focus-visible {
+  transform: translateY(-3px);
+}
+.perk-key {
+  position: absolute;
+  top: 6px;
+  left: 10px;
+  font: 700 12px ui-monospace, Consolas, monospace;
+  opacity: 0.6;
+}
+.perk-icon {
+  font-size: 36px;
+}
+.perk-name {
+  font: 800 17px system-ui, sans-serif;
+}
+.perk-rarity {
+  font: 700 11px system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--rarity);
+}
+.perk-desc {
+  font-size: 13px;
+  line-height: 1.35;
+  opacity: 0.9;
+}
+.perk-owned {
+  margin-top: auto;
+  font-size: 12px;
+  opacity: 0.65;
+}
+.perk-hint {
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.hud-mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  max-width: 260px;
+}
+.hud-mod {
+  position: relative;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 16px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.hud-mod b {
+  font: 700 10px system-ui, sans-serif;
+}
+.hud-mod i {
+  font: 700 10px ui-monospace, Consolas, monospace;
+  font-style: normal;
+  opacity: 0.8;
+}
+.hud-mod.cooling {
+  opacity: 0.5;
+}
+
+.hud-over {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font: 900 48px/1 system-ui, sans-serif;
+  color: #ff8a8a;
+  text-shadow: 0 3px 0 #3a0b0b;
+  pointer-events: none !important;
+  white-space: nowrap;
+}
+.hud-over[hidden] {
+  display: none;
+}
+.hud-over-depth {
+  margin-top: 10px;
+  font: 800 22px ui-monospace, Consolas, monospace;
+  color: #e6e9ff;
+}
+.hud-over small {
+  margin-top: 10px;
+  font: 600 14px system-ui, sans-serif;
+  color: rgba(230, 233, 255, 0.8);
+  text-shadow: 0 1px 0 #000;
 }

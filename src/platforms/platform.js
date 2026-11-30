@@ -39,8 +39,6 @@ export class Platform {
     this.kind = kind;
     this.motion = 'static'; // 'kinematic' (moving platforms) later
     this.bounds = computeBounds(this.parts.concat([this.outline]));
-    // Physics bodies (original + wrap ghosts), filled in by the Level.
-    this.bodies = [];
   }
 
   /** Friction/restitution for this platform's surface type. */

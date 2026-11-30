@@ -4,6 +4,7 @@
  *   (no parameters)  main menu
  *   ?seed=abc        Stage mode for that seed
  *   ?daily=1         Daily stage (seed from today's UTC date)
+ *   ?infinite=1&seed=abc   Infinite mode (random seed if none)
  *   ?level=test      the hand-made test level
  *
  * Each page load runs one game. Physics always advances in FIXED_TIMESTEP
@@ -15,6 +16,7 @@ import { Game } from './core/game.js';
 import { applySavedSettings, loadProfile } from './core/storage.js';
 import { TestMode } from './modes/testMode.js';
 import { StageMode, dailySeed } from './modes/stageMode.js';
+import { InfiniteMode } from './modes/infiniteMode.js';
 import { InputManager } from './input/input.js';
 import { KeyboardSource } from './input/keyboard.js';
 import { TouchSource } from './input/touch.js';
@@ -22,6 +24,7 @@ import { Renderer } from './render/renderer.js';
 import { Hud } from './ui/hud.js';
 import { Menu } from './ui/menu.js';
 import { TuningPanel } from './ui/tuningPanel.js';
+import { PerkPopup } from './ui/perkPopup.js';
 import { AudioManager } from './audio/audio.js';
 import { dangerLevel } from './render/danger.js';
 
@@ -37,15 +40,20 @@ const goToSeed = (seed) => {
 const goToDaily = () => {
   location.search = 'daily=1';
 };
+const goToInfinite = (seed) => {
+  location.search = new URLSearchParams({ infinite: '1', seed: seed || randomSeed() }).toString();
+};
 const goToMenu = () => {
   location.search = '';
 };
 
-if (params.has('seed') || params.has('daily') || params.get('level') === 'test') {
+if (params.has('infinite') && !params.get('seed')) {
+  goToInfinite(); // give the run a seed in the URL (so it can be replayed/shared)
+} else if (params.has('seed') || params.has('daily') || params.has('infinite') || params.get('level') === 'test') {
   runGame();
 } else {
   canvas.hidden = true;
-  new Menu(uiRoot, { onStage: goToSeed, onDaily: goToDaily });
+  new Menu(uiRoot, { onStage: goToSeed, onDaily: goToDaily, onInfinite: goToInfinite });
 }
 
 function runGame() {
@@ -57,6 +65,7 @@ function runGame() {
 
   const makeMode = () => {
     if (params.get('level') === 'test') return new TestMode();
+    if (params.has('infinite')) return new InfiniteMode(params.get('seed'));
     if (params.has('daily')) return new StageMode(dailySeed(), { daily: true });
     return new StageMode(params.get('seed'));
   };
@@ -69,7 +78,8 @@ function runGame() {
   };
   let game = makeGame();
   const renderer = new Renderer(canvas);
-  const title = mode.name === 'test' ? 'test level' : mode.daily ? mode.label : `stage · seed ${mode.seed}`;
+  const title =
+    mode.name === 'test' ? 'test level' : mode.name === 'infinite' ? `infinite · seed ${mode.seed}` : mode.daily ? mode.label : `stage · seed ${mode.seed}`;
   const hud = new Hud(uiRoot, { title, onMenu: goToMenu });
   document.title = `Bonkers · ${title}`;
   if (game.level.report) console.info('[bonkers] stage generated', game.level.report);
@@ -87,6 +97,7 @@ function runGame() {
     },
   });
   hud.onTuneClick = () => tuning.toggle();
+  const perks = new PerkPopup(uiRoot, (i) => game.mode.choosePerk?.(game, i));
 
   // Non-gameplay keys: menu, tuning panel, new seed, map view, path overlay, flight.
   window.addEventListener('keydown', (e) => {
@@ -98,6 +109,8 @@ function runGame() {
       e.preventDefault();
     } else if (e.code === 'KeyN' && mode.name === 'stage') {
       goToSeed(randomSeed());
+    } else if (e.code === 'KeyN' && mode.name === 'infinite') {
+      goToInfinite(randomSeed());
     } else if (e.code === 'KeyM') {
       renderer.mapView = !renderer.mapView;
       hud.setMapView(renderer.mapView);
@@ -167,6 +180,8 @@ function runGame() {
     const step = C.world.FIXED_TIMESTEP;
     accumulator += frameDt;
 
+    // Perk popup open: the game is paused (no physics steps).
+    if (game.mode.paused) accumulator = 0;
     let steps = 0;
     while (accumulator >= step && steps < C.world.MAX_STEPS_PER_FRAME) {
       const { frame: inputFrame, meta } = input.sample();
@@ -178,8 +193,16 @@ function runGame() {
     // spiralling. The game slows down; it never skips physics steps.
     if (accumulator >= step) accumulator %= step;
 
+    // Infinite: generate upcoming chunks in small slices (no hitches).
+    game.mode.background?.();
+
     renderer.render(game, accumulator / step, frameDt);
     hud.update(game, frameDt);
+    perks.update(game.mode.pendingPerk ?? null, game.mode.nextPerkDepth ?? 0);
+    // Ability buttons appear on touch screens once owned.
+    const st = game.player.stats;
+    if (touch.buttons.get('down').hidden === !!st.groundPound) touch.setButtonVisible('down', !!st.groundPound);
+    if (touch.buttons.get('brake').hidden === !!st.airBrake) touch.setButtonVisible('brake', !!st.airBrake);
     audio.update(dangerLevel(game.player));
     requestAnimationFrame(frame);
   }

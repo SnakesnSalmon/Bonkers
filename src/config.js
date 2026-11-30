@@ -23,7 +23,7 @@ export const CONFIG = {
   world: {
     GRAVITY: 30, // downward acceleration
     FIXED_TIMESTEP: 1 / 120, // physics step; fixed so runs are deterministic
-    STAGE_WIDTH: 180, // the stage wraps horizontally at this width (cylinder)
+    STAGE_WIDTH: 240, // the stage wraps horizontally at this width (cylinder)
     CHUNK_HEIGHT: 50, // height of one generated chunk
     CHUNK_COUNT: 12, // stage mode chunk count (tune for a ~1 minute run)
 
@@ -137,7 +137,7 @@ export const CONFIG = {
     MAX_ACTIVE_PATHS: 6,
     PATH_WIDTH: 10,
     MIN_PATH_SEPARATION: 12,
-    PATH_SNAKE_AMPLITUDE: 45, // how far (units) path guide lines snake left/right of their center
+    PATH_SNAKE_AMPLITUDE: 60, // how far (units) path guide lines snake left/right of their center
     PATH_SNAKE_FREQUENCY: 0.03,
     BRANCH_PROBABILITY: 0.15,
     MERGE_PROBABILITY: 0.08,
@@ -148,7 +148,7 @@ export const CONFIG = {
     // wider than the base ball can clear by rolling off at full speed, but
     // within reach of a jump (checked per gap with the fairness estimate).
     // Other gaps come from GAP_SIZE_RANGE as usual.
-    JUMP_GAP_CHANCE: 0.4,
+    JUMP_GAP_CHANCE: 0.3,
   },
 
   // ===================================================================
@@ -203,6 +203,10 @@ export const CONFIG = {
     NOTCH_MIN_FACTOR: 1.5, // notches/gaps narrower than BALL_DIAMETER * this are filled
     SAFE_SPOT_MIN_WIDTH: 2.5,
     MIN_PATH_CLEARANCE: 3,
+    // (added) The exact convex decomposition (a fallback when the fast one
+    // fails) is only tried for outlines with at most this many concave corners:
+    // its run time grows exponentially with them.
+    EXACT_DECOMP_MAX_REFLEX: 5,
     // (added) Per-surface physics. Box2D mixes friction as sqrt(a*b) and
     // restitution as max(a, b) with the ball's values. Only "normal" exists
     // now; slippery/bouncy/conveyor come later.
@@ -257,6 +261,15 @@ export const CONFIG = {
     ASSIST_GAP_CHANCE_MAX: 0.3,
     MAX_FAIRNESS_MARGIN: 1.4,
     ASSIST_MIN_SOLUTIONS: 2,
+    // (added) Streaming: chunks are generated ahead in small time slices and
+    // added to the world this many chunks below the ball.
+    INFINITE_LOOKAHEAD_CHUNKS: 2,
+    INFINITE_RELEASE_CHUNKS: 2, // chunks this far above the ball are removed
+    INFINITE_GEN_BUDGET_MS: 4, // generation time per rendered frame (only without a Web Worker)
+    // (added) If a rejected transition cuts off platforms already in the game and
+    // nothing nearby can be reconnected, a path restarts from there (at most this
+    // many times per chunk).
+    INFINITE_MAX_REVIVES: 3,
   },
 
   // ===================================================================
@@ -316,6 +329,7 @@ export const CONFIG = {
     LONG_COYOTE_BONUS: 0.08,
     RAMP_LAUNCHER_BLEND_BONUS: 0.15,
     RAMP_LAUNCHER_POWER_MULT: 1.2,
+    RAMP_LAUNCHER_MIN_SLOPE: 8, // (added) degrees: ground at least this steep counts as a slope for Ramp Launcher
     GROUND_POUND_VELOCITY: 30,
     GROUND_POUND_COOLDOWN: 3,
     REINFORCED_SHELL_MULT: 1.15,
@@ -445,6 +459,8 @@ export const CONFIG = {
     GOAL_COLOR_B: '#2a2f55',
     GOAL_EDGE_COLOR: '#7dffb0',
     GOAL_CHECKER_SIZE: 1.5, // world units
+    RARITY_COLORS: { common: '#9aa3c7', rare: '#7c8cff', ultraRare: '#ffc83d' }, // perk card borders
+    DANGER_SENSE_COLORS: { safe: '#7dffb0', warn: '#ffc46b', lethal: '#ff5a5a' }, // predicted landing marker
   },
 
   // ===================================================================

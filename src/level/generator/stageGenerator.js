@@ -75,10 +75,21 @@ export function generateStage(seed) {
   return result;
 }
 
+/** Run a step generator (see *generateSteps etc.) to completion; returns its result. */
+export function drain(gen) {
+  for (;;) {
+    const r = gen.next();
+    if (r.done) return r.value;
+  }
+}
+
 export class StageGenerator {
-  constructor(seedInt) {
+  /** @param {number} seedInt  @param {{infinite?: boolean}} [opts] */
+  constructor(seedInt, opts = {}) {
     this.W = C.world.STAGE_WIDTH;
-    this.depth = C.world.CHUNK_COUNT * C.world.CHUNK_HEIGHT;
+    this.infinite = !!opts.infinite;
+    // Infinite mode has no bottom and no goal.
+    this.depth = this.infinite ? Infinity : C.world.CHUNK_COUNT * C.world.CHUNK_HEIGHT;
     this.goalTop = -this.depth;
     const root = new Rng(seedInt);
     this.rng = root.fork(); // path decisions
@@ -126,6 +137,11 @@ export class StageGenerator {
 
   /** Step paths (highest first) until every active path's launch point is below y. */
   generateUntil(y) {
+    drain(this.generateSteps(y));
+  }
+
+  /** Same as generateUntil, yielding after every placement (for time-sliced streaming). */
+  *generateSteps(y) {
     for (let guard = 0; guard < 20000; guard++) {
       let best = null;
       let bestY = -Infinity;
@@ -139,7 +155,27 @@ export class StageGenerator {
       }
       if (!best || bestY <= y) return;
       this.step(best);
+      yield;
     }
+  }
+
+  // =====================================================================
+  // Difficulty by depth (Infinite mode overrides these)
+  // =====================================================================
+
+  /** Profile t for normal paths at height y: Stage ramps toward hard by DEPTH_DIFFICULTY_RAMP. */
+  normalT(y) {
+    return C.difficulty.DEPTH_DIFFICULTY_RAMP * clamp(-y / this.depth, 0, 1);
+  }
+
+  /** Profile t for shortcuts at height y ("hard"). */
+  shortcutT(_y) {
+    return 1;
+  }
+
+  /** 0..1: how far the allowed path count has grown from START to MAX_ACTIVE_PATHS. */
+  growthT(y) {
+    return Math.min(1, clamp(-y / this.depth, 0, 1) / C.generation.PATH_GROWTH_DEPTH_FRACTION);
   }
 
   // =====================================================================
@@ -261,11 +297,10 @@ export class StageGenerator {
     return this.paths.filter((p) => p.active);
   }
 
-  /** Paths allowed at this depth: grows from the start count to MAX_ACTIVE_PATHS. */
-  allowedPaths(frac) {
+  /** Paths allowed at height y: grows from the start count to MAX_ACTIVE_PATHS. */
+  allowedPaths(y) {
     const startMax = C.paths.START_PATH_COUNT[1];
-    const t = Math.min(1, frac / C.generation.PATH_GROWTH_DEPTH_FRACTION);
-    return Math.round(startMax + (C.paths.MAX_ACTIVE_PATHS - startMax) * t);
+    return Math.round(startMax + (C.paths.MAX_ACTIVE_PATHS - startMax) * this.growthT(y));
   }
 
   keepSeparated(p, y) {
@@ -319,7 +354,9 @@ export class StageGenerator {
     return node;
   }
 
+  /** Remove a platform (and its transitions). Never one already handed to the game. */
   removeNode(node) {
+    if (node.emitted) return false;
     for (const it of node.items) this.index.remove(it);
     for (const e of [...node.out, ...node.in]) this.removeEdge(e);
     this.nodes.splice(this.nodes.indexOf(node), 1);
@@ -425,9 +462,7 @@ export class StageGenerator {
   }
 
   profileFor(p, y) {
-    if (p.isShortcut) return profileAt(1);
-    const frac = clamp(-y / this.depth, 0, 1);
-    return profileAt(C.difficulty.DEPTH_DIFFICULTY_RAMP * frac);
+    return profileAt(p.isShortcut ? this.shortcutT(y) : this.normalT(y));
   }
 
   // =====================================================================
@@ -443,8 +478,8 @@ export class StageGenerator {
     p.guide.push([this.guideX(p, launch.y), launch.y]);
     p.steps++;
 
-    // Close enough to the goal: finish.
-    if (launch.y - this.goalTop <= this.goalReach(profile) && this.finishToGoal(p, profile)) return;
+    // Close enough to the goal: finish (Stage mode only).
+    if (this.goal && launch.y - this.goalTop <= this.goalReach(profile) && this.finishToGoal(p, profile)) return;
 
     this.keepSeparated(p, launch.y);
     if (this.maybeMerge(p, profile, false)) return;
@@ -476,8 +511,7 @@ export class StageGenerator {
   }
 
   maybeBranch(p, y) {
-    const frac = clamp(-y / this.depth, 0, 1);
-    if (this.activePaths().length >= this.allowedPaths(frac)) return;
+    if (this.activePaths().length >= this.allowedPaths(y)) return;
     if (p.steps - p.lastBranch < C.generation.BRANCH_MIN_STEPS) return;
     if (!this.rng.chance(C.paths.BRANCH_PROBABILITY)) return;
     const sep = C.paths.MIN_PATH_SEPARATION;
@@ -576,9 +610,8 @@ export class StageGenerator {
   removeSideSpot(node) {
     const S = node.sibling;
     if (!S) return;
-    this.removeNode(S);
     node.sibling = null;
-    this.report.sideSpots--;
+    if (this.removeNode(S) !== false) this.report.sideSpots--;
   }
 
   handleStuck(p, profile) {
@@ -590,13 +623,13 @@ export class StageGenerator {
     if (this.backtrack(p)) return;
     // 4) A branch that never placed a platform of its own just disappears.
     const others = this.activePaths().filter((q) => q !== p);
-    if (p.nodes.length === 1 && others.length) {
+    if (p.nodes.length === 1 && others.length && this.canAbandon(p)) {
       p.active = false;
       p.vanished = true;
       return;
     }
     // 5) Other paths remain: this one is a dead end (pruned after validation).
-    if (others.length) {
+    if (others.length && this.canAbandon(p)) {
       this.removeSideSpot(p.last);
       p.active = false;
       p.deadEnd = true;
@@ -612,6 +645,11 @@ export class StageGenerator {
     this.report.deadEnds++;
   }
 
+  /** May path p end as a dead end? (Infinite mode: not if that strands platforms already handed out.) */
+  canAbandon(_p) {
+    return true;
+  }
+
   /**
    * Remove a stuck path's last platform so the next step retries from the
    * one before (with fresh random values). Only for a plain platform nothing
@@ -620,7 +658,7 @@ export class StageGenerator {
   backtrack(p) {
     if ((p.backtracks ?? 0) >= C.generation.MAX_BACKTRACKS || p.nodes.length < 3) return false;
     const last = p.last;
-    if (last.in.length !== 1 || last.out.length || last.sibling || last.kind === 'side') return false;
+    if (last.emitted || last.in.length !== 1 || last.out.length || last.sibling || last.kind === 'side') return false;
     if (this.paths.some((q) => q !== p && q.nodes.includes(last))) return false;
     this.removeNode(last);
     p.nodes.pop();
@@ -889,12 +927,21 @@ export class StageGenerator {
     return dist;
   }
 
-  addShortcuts() {
+  /**
+   * Add shortcuts. Stage: over the whole stage. Infinite: per chunk window,
+   * with opts.from (which nodes may start one), opts.to (which may end one),
+   * opts.maxCount and opts.maxAttempts.
+   */
+  addShortcuts(opts = {}) {
     const S = C.shortcuts;
     const G = C.generation;
-    const live = this.nodes.filter((n) => (n.kind === 'normal' || n.kind === 'runway') && n.out.length > 0);
+    const maxCount = opts.maxCount ?? S.SHORTCUT_MAX_COUNT;
+    const maxAttempts = opts.maxAttempts ?? G.SHORTCUT_MAX_ATTEMPTS;
+    const isLive = (n) => (n.kind === 'normal' || n.kind === 'runway') && n.out.length > 0 && !n.emitted;
+    const live = this.nodes.filter((n) => isLive(n) && (!opts.to || opts.to(n)));
+    const starts = this.nodes.filter((n) => isLive(n) && (!opts.from || opts.from(n)));
     const cands = [];
-    for (const A of live) {
+    for (const A of starts) {
       const dist = this.pathDistancesFrom(A);
       const ax = this.launchPoint(A, A.planned ?? 1).x;
       const ay = A.bounds.maxY;
@@ -908,15 +955,16 @@ export class StageGenerator {
         if (pd / direct > S.SHORTCUT_MIN_DETOUR_RATIO) cands.push({ A, B, ratio: pd / direct, ax, ay, bx: ax + wrapDelta(bx - ax), by: B.bounds.maxY });
       }
     }
-    this.report.shortcutCandidates = cands.length;
+    this.report.shortcutCandidates += cands.length;
     // Try candidates through open space first: count platforms near the
     // straight line from A to B (plus a little randomness for variety).
     for (const c of cands) c.score = this.lineCrowding(c.ax, c.ay, c.bx, c.by) + this.shortRng.next();
     cands.sort((a, b) => a.score - b.score);
     const used = new Set();
     let attempts = 0;
+    let built = 0;
     for (const c of cands) {
-      if (this.report.shortcuts >= S.SHORTCUT_MAX_COUNT || attempts >= G.SHORTCUT_MAX_ATTEMPTS) break;
+      if (built >= maxCount || attempts >= maxAttempts) break;
       if (used.has(c.A) || used.has(c.B) || c.A.removed || c.B.removed) continue;
       if (!this.shortRng.chance(S.SHORTCUT_CHANCE)) continue;
       attempts++;
@@ -925,9 +973,11 @@ export class StageGenerator {
         used.add(c.A);
         used.add(c.B);
         group.ratio = c.ratio;
+        built++;
         this.report.shortcuts++;
       }
     }
+    return built;
   }
 
   /** Number of platforms within a few units of the segment (a, b), sampled every 4 units. */
@@ -946,7 +996,7 @@ export class StageGenerator {
 
   /** A more direct, steeper chain of "hard" platforms from A to B. Returns the group or null. */
   buildShortcut(A, B) {
-    const profile = profileAt(1);
+    const profile = profileAt(this.shortcutT(A.bounds.maxY));
     const ab = ability(profile.FAIRNESS_MARGIN);
     const G = C.generation;
     const usedSides = new Set(A.out.map((e) => e.side));
@@ -1004,27 +1054,32 @@ export class StageGenerator {
    * Re-check every transition against the FINAL set of platforms, discard
    * failing shortcuts/side spots, and check the goal is reachable.
    */
-  validate() {
-    for (const e of this.edges.slice()) {
+  validate(edges = this.edges) {
+    drain(this.validateSteps(edges));
+  }
+
+  /** validate(), yielding after every transition. */
+  *validateSteps(edges) {
+    for (const e of edges.slice()) {
       if (!this.edges.includes(e)) continue; // removed along with a shortcut
-      const profile = profileAt(e.kind === 'shortcut' ? 1 : 0);
-      const ab = ability(e.margin ?? profile.FAIRNESS_MARGIN);
+      const ab = ability(e.margin ?? profileAt(0).FAIRNESS_MARGIN);
       const res = this.evaluate(e.from, e.side, e.to, ab);
+      yield;
       if (res.ok) continue;
       if (e.shortcutGroup) {
         this.removeShortcut(e.shortcutGroup);
       } else if (e.from.kind === 'side' || (e.kind === 'side' && e.to.kind === 'side')) {
-        this.removeNode(e.kind === 'side' && e.to.kind === 'side' ? e.to : e.from);
-        this.report.sideSpots--;
+        if (this.removeNode(e.kind === 'side' && e.to.kind === 'side' ? e.to : e.from) !== false) this.report.sideSpots--;
       } else {
         this.report.failedEdges.push({ from: e.from.id, to: e.to.id, kind: e.kind, reason: res.reason });
       }
     }
-    // Side spots must still have both edges.
+    // Side spots must still have both edges (unless still waiting for their
+    // shared landing to be placed, which happens while streaming).
+    const pending = new Set(this.nodes.map((m) => m.sibling).filter(Boolean));
     for (const n of this.nodes.slice()) {
-      if (n.kind === 'side' && (n.in.length === 0 || n.out.length === 0)) {
-        this.removeNode(n);
-        this.report.sideSpots--;
+      if (n.kind === 'side' && !n.emitted && !pending.has(n) && (n.in.length === 0 || n.out.length === 0)) {
+        if (this.removeNode(n) !== false) this.report.sideSpots--;
       }
     }
   }
@@ -1034,27 +1089,38 @@ export class StageGenerator {
    * Planck world). If the planned option fails, try the other options the
    * estimate found; a transition with none that works counts as failed.
    */
-  verifyPhysics() {
+  verifyPhysics(edges = this.edges) {
+    drain(this.verifySteps(edges));
+  }
+
+  /** verifyPhysics(), yielding after every replay. */
+  *verifySteps(edges) {
     this.buildPlatforms();
-    this.report.physicsFixed = 0;
-    this.report.physicsFailed = 0;
+    this.report.physicsFixed ??= 0;
+    this.report.physicsFailed ??= 0;
     // Replay band by band (CHUNK_HEIGHT tall), each in a small world holding
     // only the platforms near that band: much faster than one world with all.
     const band = C.world.CHUNK_HEIGHT;
     const margin = 40; // covers the longest drop below a launch, and obstacles above it
     const groups = new Map();
-    for (const e of this.edges) {
+    for (const e of edges) {
       const k = Math.floor(-e.plan.launch.y / band);
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(e);
     }
-    for (const [k, edges] of [...groups].sort((x, y) => x[0] - y[0])) {
+    for (const [k, group] of [...groups].sort((x, y) => x[0] - y[0])) {
       const top = -k * band + margin;
       const bottom = -(k + 1) * band - margin;
       const near = this.nodes.filter((n) => !n.removed && n.bounds.minY < top && n.bounds.maxY > bottom);
-      const game = replayGame({ name: 'verify', platforms: near.map((n) => n.platform).concat([this.goal.platform]), spawn: this.spawn });
-      for (const e of edges) if (this.edges.includes(e)) this.verifyEdge(game, e);
-      game.level.destroy(); // frees the replay world's bodies from the shared Platform objects
+      const platforms = near.map((n) => n.platform);
+      if (this.goal) platforms.push(this.goal.platform);
+      const game = replayGame({ name: 'verify', platforms, spawn: this.spawn });
+      for (const e of group) {
+        if (!this.edges.includes(e)) continue;
+        this.verifyEdge(game, e);
+        yield;
+      }
+      game.level.destroy(); // frees this replay world's bodies
     }
   }
 
@@ -1081,10 +1147,7 @@ export class StageGenerator {
       this.removeShortcut(e.shortcutGroup);
     } else if (e.from.kind === 'side' || e.to.kind === 'side') {
       const side = e.from.kind === 'side' ? e.from : e.to;
-      if (!side.removed) {
-        this.removeNode(side);
-        this.report.sideSpots--;
-      }
+      if (!side.removed && this.removeNode(side) !== false) this.report.sideSpots--;
     } else {
       this.report.failedEdges.push({ from: e.from.id, to: e.to.id, kind: e.kind, reason: 'physics' });
     }
@@ -1134,8 +1197,9 @@ export class StageGenerator {
         shortcut: !!n.shortcut,
         kind: n.kind,
       });
+      n.platform.uid = n.id; // the generator's id (stable across threads, unlike Platform.id)
     }
-    this.goal.platform ??= new Platform({ outline: this.goal.outline, parts: this.goal.parts, kind: 'goal' });
+    if (this.goal) this.goal.platform ??= new Platform({ outline: this.goal.outline, parts: this.goal.parts, kind: 'goal' });
   }
 
   output() {

@@ -124,12 +124,15 @@ export class Renderer {
       drawShatter(ctx, this.shatter, deathT, ballColor, eye.x + wrapDelta(this.shatter.x - eye.x));
     } else {
       this.drawBallCopies(bx, by, ba, player, ballColor, view, W);
+      this.sense = player.stats.dangerSense && !player.grounded && !player.flying ? this.predictLanding(game, bx, by) : null;
+      if (this.sense) this.drawSense(this.sense);
       if (C.debug.DEBUG_SHOW_CONTACTS && player.grounded) this.drawGroundNormal(bx, by, player);
     }
 
     // Screen space: labels (upright) and the death flash.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawLabels(game.level.labels, view, W);
+    if (this.sense && !player.dead) this.drawSenseLabel(this.sense);
     if (player.dead) drawDeathFlash(ctx, deathT, this.width, this.height);
   }
 
@@ -274,7 +277,7 @@ export class Renderer {
 
   /** Bands of the overlay: [{minY, maxY, minX, maxX, layers: [{color, width, path}]}]. */
   getPathDebugCache(debug, W) {
-    if (this.pathDebugFor === debug && this.pathDebugW === W) return this.pathDebugCache;
+    if (this.pathDebugFor === debug && this.pathDebugW === W && this.pathDebugVersion === debug.version) return this.pathDebugCache;
     // Lines are grouped into small cells (BAND tall, XCELL wide) so a frame
     // only draws the cells near the view. Presentation-only sizes.
     const BAND = 25;
@@ -330,7 +333,85 @@ export class Renderer {
     this.pathDebugCache = [...bands.values()].map((b) => ({ ...b, layers: [...b.layers.values()] }));
     this.pathDebugFor = debug;
     this.pathDebugW = W;
+    this.pathDebugVersion = debug.version; // streamed levels (Infinite) bump this
     return this.pathDebugCache;
+  }
+
+  /**
+   * Danger Sense: follow the ball's current fall (gravity only, no steering)
+   * through the real physics world, up to dangerSenseRange units along the
+   * path, and report where it would hit and how hard (by the impact rule).
+   */
+  predictLanding(game, bx, by) {
+    const pl = game.player;
+    const W = C.world.STAGE_WIDTH;
+    const g = C.world.GRAVITY;
+    const r = pl.radius;
+    const v = pl.velocity;
+    let x = bx;
+    let y = by;
+    let vx = v.x;
+    let vy = v.y;
+    let dist = 0;
+    const dt = 1 / 60;
+    const capCos = Math.cos((C.death.IMPACT_FALL_CAP_MAX_SLOPE * Math.PI) / 180);
+    for (let i = 0; i < 300 && dist < pl.stats.dangerSenseRange; i++) {
+      const nx = x + vx * dt;
+      const ny = y + vy * dt;
+      // Cast from the ball's lowest point (most landings hit with the bottom).
+      const shift = -Math.floor(x / W) * W;
+      let hit = null;
+      game.world.rayCast({ x: x + shift, y: y - r }, { x: nx + shift, y: ny - r }, (fixture, point, normal, fraction) => {
+        if (fixture.getBody() === pl.body || fixture.isSensor()) return -1;
+        hit = { x: point.x - shift, y: point.y, nx: normal.x, ny: normal.y };
+        return fraction;
+      });
+      if (hit) {
+        const approach = Math.max(0, -(vx * hit.nx + vy * hit.ny));
+        const fall = Math.max(0, -vy);
+        const impact = hit.ny >= capCos - 1e-6 ? Math.min(approach, fall) : approach;
+        return { ...hit, fromX: bx, fromY: by, impact, ratio: impact / pl.stats.deathImpactSpeed };
+      }
+      dist += Math.hypot(nx - x, ny - y);
+      x = nx;
+      y = ny;
+      vy -= g * dt;
+    }
+    return null;
+  }
+
+  senseColor(ratio) {
+    const c = C.render.DANGER_SENSE_COLORS;
+    return ratio >= 1 ? c.lethal : ratio >= C.death.DANGER_WARNING_RATIO ? c.warn : c.safe;
+  }
+
+  drawSense(sense) {
+    const { ctx } = this;
+    const color = this.senseColor(sense.ratio);
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(sense.fromX, sense.fromY);
+    ctx.lineTo(sense.x, sense.y);
+    ctx.lineWidth = 1.5 / this.ppu;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(sense.x, sense.y, 0.45, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawSenseLabel(sense) {
+    const { ctx, eye, ppu } = this;
+    const sx = this.width / 2 + (sense.x - eye.x) * ppu;
+    const sy = this.height / 2 - (sense.y - eye.y) * ppu;
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = this.senseColor(sense.ratio);
+    ctx.fillText(`${sense.impact.toFixed(0)}${sense.ratio >= 1 ? ' ☠' : ''}`, sx, sy - 8);
   }
 
   drawSeams(view, W) {

@@ -1,8 +1,8 @@
 /**
  * Copy browser-ready ES modules of the runtime libraries from node_modules
  * into vendor/, so the game runs as plain static files (no bundler) on
- * GitHub Pages / itch.io. index.html's import map points the bare names
- * ("planck", "polygon-clipping", ...) at these files.
+ * GitHub Pages / itch.io. The game imports them by relative path
+ * (e.g. ../../vendor/planck.mjs), which also works inside Web Workers.
  *
  * Run after installing/upgrading a library:  npm install && npm run vendor
  */
@@ -20,7 +20,12 @@ await copyFile(nm('planck/dist/planck.mjs'), vendor('planck.mjs'));
 await copyFile(nm('planck/LICENSE.txt'), vendor('LICENSE.txt'));
 
 // polygon-clipping (boolean union) + its two dependencies
-await copyFile(nm('polygon-clipping/dist/polygon-clipping.esm.js'), vendor('polygon-clipping.mjs'));
+// Its two dependencies are imported by relative path, so the vendored files
+// work without an import map (Web Workers can't use one).
+const clipping = (await readFile(nm('polygon-clipping/dist/polygon-clipping.esm.js'), 'utf8'))
+  .replace("from 'splaytree'", "from './splaytree.mjs'")
+  .replace("from 'robust-predicates'", "from './robust-predicates/index.js'");
+await writeFile(vendor('polygon-clipping.mjs'), clipping);
 await copyFile(nm('polygon-clipping/LICENSE.md'), vendor('licenses/polygon-clipping.txt'));
 await copyFile(nm('splaytree/dist/splaytree.js'), vendor('splaytree.mjs'));
 // splaytree ships no license file; its package.json declares MIT.

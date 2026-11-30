@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Vec2 } from 'planck';
+import { Vec2 } from '../vendor/planck.mjs';
 import { CONFIG as C } from '../src/config.js';
 import { Game } from '../src/core/game.js';
 import { TestMode } from '../src/modes/testMode.js';

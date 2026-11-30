@@ -3,7 +3,7 @@
  * and contact helpers. All physics runs at CONFIG.world.FIXED_TIMESTEP so a
  * given seed + input log always produces the same result.
  */
-import { World, Vec2, Settings, WorldManifold } from 'planck';
+import { World, Vec2, Settings, WorldManifold } from '../../vendor/planck.mjs';
 import { CONFIG as C } from '../config.js';
 
 // Reused by forEachTouchingContact so ground checks allocate nothing per tick.

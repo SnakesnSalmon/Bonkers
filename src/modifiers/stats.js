@@ -1,11 +1,10 @@
 /**
  * Effective player stats = base values from CONFIG, then modified by the
- * run's modifiers (Milestone 5).
+ * run's modifiers (see definitions.js).
  *
  * The player reads ONLY these stats, never CONFIG directly, so modifiers
- * (Heavyweight, Overdrive, Spring Legs, ...) can change any of them in one
- * place. Stats are recomputed every tick, so the live tuning panel applies
- * immediately.
+ * change any of them in one place. Stats are recomputed every tick, so the
+ * live tuning panel applies immediately.
  */
 import { CONFIG as C } from '../config.js';
 
@@ -35,10 +34,21 @@ export function computePlayerStats(modifiers = []) {
     coyoteTime: C.jump.COYOTE_TIME,
     jumpBufferTime: C.jump.JUMP_BUFFER_TIME,
     jumpGroundLockout: C.jump.JUMP_GROUND_LOCKOUT,
-    // Death (Milestone 2)
+    slopeJumpMult: 1, // Ramp Launcher: jump power when jumping off a slope
+    airJumps: 0, // Double Jump
+    airJumpVelocity: 0,
+    // Abilities (Ground Pound, Air Brake) and info (Danger Sense)
+    groundPound: false,
+    groundPoundVelocity: 0,
+    groundPoundCooldown: 0,
+    airBrake: false,
+    airBrakeMult: 1,
+    airBrakeCooldown: 0,
+    dangerSense: false,
+    dangerSenseRange: 0,
+    // Death
     deathImpactSpeed: C.death.DEATH_IMPACT_SPEED,
   };
-  // Milestone 5: data-driven modifier definitions apply their per-stack effect.
   for (const m of modifiers) m.def.apply(s, m.stacks);
   return s;
 }

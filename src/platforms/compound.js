@@ -18,9 +18,9 @@
  *
  * Primitive types: irregular, wedge, hump, block, roof (peaked), triangle.
  */
-import polygonClipping from 'polygon-clipping';
-import decomp from 'poly-decomp';
-import { Settings } from 'planck';
+import polygonClipping from '../../vendor/polygon-clipping.mjs';
+import decomp from '../../vendor/poly-decomp.mjs';
+import { Settings } from '../../vendor/planck.mjs';
 import { CONFIG as C } from '../config.js';
 import {
   ensureCCW,
@@ -173,7 +173,14 @@ export function decompose(outline) {
   // Fast decomposition first; it may add helper (Steiner) points, which can
   // land far outside the shape when lines are nearly parallel, so verify.
   // Then the exact decomposition, then plain triangulation as a last resort.
-  const attempts = [() => decomp.quickDecomp(poly.map((p) => p.slice())), () => decomp.decomp(poly.map((p) => p.slice())), () => triangulate(poly)];
+  // The exact one takes exponential time in the number of concave corners
+  // (a minute for some shapes), so it's only tried for simple-ish outlines.
+  const exact = reflexCount(poly) <= C.platforms.EXACT_DECOMP_MAX_REFLEX;
+  const attempts = [
+    () => decomp.quickDecomp(poly.map((p) => p.slice())),
+    () => (exact ? decomp.decomp(poly.map((p) => p.slice())) : null),
+    () => triangulate(poly),
+  ];
   for (const attempt of attempts) {
     let parts;
     try {
@@ -185,6 +192,18 @@ export function decompose(outline) {
     if (out) return out;
   }
   return null;
+}
+
+/** Number of concave (reflex) corners of a CCW polygon. */
+function reflexCount(poly) {
+  let n = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, ay] = poly[(i + poly.length - 1) % poly.length];
+    const [bx, by] = poly[i];
+    const [cx, cy] = poly[(i + 1) % poly.length];
+    if ((bx - ax) * (cy - by) - (by - ay) * (cx - bx) < 0) n++;
+  }
+  return n;
 }
 
 /** Clean, split and verify convex parts: inside the outline, areas adding up. */
