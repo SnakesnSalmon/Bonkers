@@ -1,0 +1,17 @@
+{
+  "name": "bonkers",
+  "version": "0.1.0",
+  "description": "Bonkers: a heavy-ball descent game (2D, browser, Planck.js physics).",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test tests/",
+    "vendor": "node tools/vendor.mjs"
+  },
+  "dependencies": {
+    "planck": "^1.5.1",
+    "poly-decomp": "^0.3.0",
+    "polygon-clipping": "^0.15.7"
+  }
+}

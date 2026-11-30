@@ -1,0 +1,363 @@
+/* Bonkers — page, HUD, touch controls, tuning panel. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0d0f1f;
+  color: #e6e9ff;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#ui > * {
+  pointer-events: auto;
+}
+
+/* ---------------------------------------------------------------- HUD */
+
+#hud {
+  pointer-events: none !important;
+}
+#hud > * {
+  pointer-events: auto;
+}
+
+.hud-top-left {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+  pointer-events: none !important;
+}
+.hud-title {
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 0 #000;
+}
+.hud-title span {
+  font-weight: 500;
+  font-size: 13px;
+  opacity: 0.6;
+  margin-left: 4px;
+}
+.hud-seed {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  pointer-events: auto;
+  font-size: 13px;
+}
+.hud-seed input {
+  width: 96px;
+  margin-left: 4px;
+  font: 600 13px ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color: #e6e9ff;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 5px;
+  padding: 3px 6px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.hud-seed button {
+  font: 600 12px system-ui, sans-serif;
+  color: #e6e9ff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 5px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+.hud-top-left .hud-seed {
+  pointer-events: auto;
+}
+
+.hud-map-hint {
+  position: absolute;
+  left: 50%;
+  top: calc(12px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  font: 600 13px system-ui, sans-serif;
+  color: rgba(230, 233, 255, 0.9);
+  white-space: nowrap;
+  pointer-events: none !important;
+}
+.hud-map-hint[hidden] {
+  display: none;
+}
+
+.hud-goal {
+  position: absolute;
+  left: 50%;
+  top: 28%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font: 900 56px/1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  color: #7dffb0;
+  text-shadow: 0 3px 0 #0b3a22, 0 0 24px rgba(125, 255, 176, 0.5);
+  pointer-events: none !important;
+}
+.hud-goal small {
+  margin-top: 10px;
+  font: 600 14px system-ui, sans-serif;
+  letter-spacing: 0;
+  color: rgba(230, 233, 255, 0.8);
+  text-shadow: 0 1px 0 #000;
+}
+.hud-goal[hidden] {
+  display: none;
+}
+
+.hud-stats {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(230, 233, 255, 0.85);
+  text-shadow: 0 1px 0 #000;
+}
+
+.hud-debug {
+  margin: 6px 0 0;
+  font: 12px/1.35 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  color: rgba(230, 233, 255, 0.75);
+  background: rgba(0, 0, 0, 0.25);
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+
+.hud-tune {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(0, 0, 0, 0.3);
+  color: #e6e9ff;
+  font-size: 20px;
+  cursor: pointer;
+}
+.hud-tune:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.hud-hint {
+  position: absolute;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  white-space: nowrap;
+  color: rgba(230, 233, 255, 0.55);
+  pointer-events: none !important;
+}
+body.touch-ui .hud-hint {
+  display: none;
+}
+
+/* ------------------------------------------------------ Touch controls */
+
+#touch-controls {
+  display: none;
+  pointer-events: none !important;
+  position: absolute;
+  inset: 0;
+  --btn-size: 80px;
+  --btn-opacity: 0.4;
+  --btn-margin: 18px;
+  --btn-gap: 14px;
+}
+#touch-controls.visible {
+  display: block;
+}
+
+.touch-group {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--btn-gap);
+  bottom: calc(var(--btn-margin) + env(safe-area-inset-bottom));
+}
+.touch-move {
+  left: calc(var(--btn-margin) + env(safe-area-inset-left));
+}
+/* Item sits above jump (stacked) so both thumb clusters fit narrow portrait screens. */
+.touch-act {
+  right: calc(var(--btn-margin) + env(safe-area-inset-right));
+  flex-direction: column;
+  align-items: flex-start;
+}
+/* Ability buttons (ground pound, air brake) sit above the move buttons. */
+.touch-ability {
+  left: calc(var(--btn-margin) + env(safe-area-inset-left));
+  bottom: calc(var(--btn-margin) + var(--btn-size) + var(--btn-gap) + env(safe-area-inset-bottom));
+}
+
+.touch-btn {
+  pointer-events: auto;
+  touch-action: none;
+  width: var(--btn-size);
+  height: var(--btn-size);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: calc(var(--btn-size) * 0.3);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  opacity: var(--btn-opacity);
+  transition: transform 60ms, opacity 60ms;
+}
+.touch-btn.big {
+  width: calc(var(--btn-size) * 1.25);
+  height: calc(var(--btn-size) * 1.25);
+  font-size: calc(var(--btn-size) * 0.24);
+}
+.touch-btn.small {
+  width: calc(var(--btn-size) * 0.75);
+  height: calc(var(--btn-size) * 0.75);
+  font-size: calc(var(--btn-size) * 0.17);
+}
+.touch-btn.pressed {
+  opacity: calc(var(--btn-opacity) + 0.35);
+  transform: scale(0.94);
+  background: rgba(255, 255, 255, 0.35);
+}
+.touch-btn.disabled {
+  opacity: calc(var(--btn-opacity) * 0.45);
+}
+.touch-btn[hidden] {
+  display: none;
+}
+
+/* -------------------------------------------------------- Tuning panel */
+
+#tuning {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(360px, 100%);
+  overflow-y: auto;
+  padding: calc(10px + env(safe-area-inset-top)) 12px 16px;
+  background: rgba(12, 14, 30, 0.94);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: pan-y;
+}
+#tuning[hidden] {
+  display: none;
+}
+.tuning-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+}
+.tuning-head strong {
+  font-size: 14px;
+}
+.tuning-count {
+  color: #ffc46b;
+  font-weight: 500;
+}
+.tuning-head button {
+  font: inherit;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.tuning-note {
+  margin: 6px 0 10px;
+  opacity: 0.6;
+}
+#tuning fieldset {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  margin: 0 0 10px;
+  padding: 6px 8px 8px;
+}
+#tuning legend {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+  opacity: 0.7;
+  padding: 0 4px;
+}
+.tuning-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+.tuning-row span {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tuning-row.changed span {
+  color: #ffc46b;
+}
+.tuning-row input[type='number'],
+.tuning-row input[type='text'],
+.tuning-row select {
+  width: 92px;
+  flex: none;
+  font: 12px ui-monospace, Consolas, monospace;
+  color: #e6e9ff;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  padding: 3px 5px;
+}
+.tuning-out {
+  width: 100%;
+  height: 140px;
+  font: 11px ui-monospace, Consolas, monospace;
+  color: #e6e9ff;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+}
