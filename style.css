@@ -64,39 +64,6 @@ body {
   opacity: 0.6;
   margin-left: 4px;
 }
-.hud-seed {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  pointer-events: auto;
-  font-size: 13px;
-}
-.hud-seed input {
-  width: 96px;
-  margin-left: 4px;
-  font: 600 13px ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  color: #e6e9ff;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 5px;
-  padding: 3px 6px;
-  -webkit-user-select: text;
-  user-select: text;
-}
-.hud-seed button {
-  font: 600 12px system-ui, sans-serif;
-  color: #e6e9ff;
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 5px;
-  padding: 3px 8px;
-  cursor: pointer;
-}
-.hud-top-left .hud-seed {
-  pointer-events: auto;
-}
-
 .hud-map-hint {
   position: absolute;
   left: 50%;
@@ -156,10 +123,14 @@ body {
   border-radius: 6px;
 }
 
-.hud-tune {
+.hud-buttons {
   position: absolute;
   top: calc(10px + env(safe-area-inset-top));
   right: calc(12px + env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+}
+.hud-buttons button {
   width: 40px;
   height: 40px;
   border-radius: 10px;
@@ -169,8 +140,76 @@ body {
   font-size: 20px;
   cursor: pointer;
 }
-.hud-tune:hover {
+.hud-buttons button:hover {
   background: rgba(255, 255, 255, 0.1);
+}
+
+/* Timer (top center) */
+.hud-timer {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none !important;
+  text-shadow: 0 2px 0 #000;
+}
+.hud-timer[hidden] {
+  display: none;
+}
+.hud-time {
+  font: 800 32px/1 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.hud-best {
+  margin-top: 4px;
+  font: 600 13px system-ui, sans-serif;
+  color: rgba(230, 233, 255, 0.7);
+}
+
+/* Depth progress (right edge): top of the stage to the goal */
+.hud-progress {
+  position: absolute;
+  right: calc(16px + env(safe-area-inset-right));
+  top: 25%;
+  height: 40%;
+  width: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  pointer-events: none !important;
+}
+.hud-progress[hidden] {
+  display: none;
+}
+.hud-progress-fill {
+  width: 100%;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.35);
+}
+.hud-progress-ball {
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+}
+.hud-progress::after {
+  content: '';
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  bottom: -2px;
+  height: 4px;
+  background: #7dffb0;
+  border-radius: 2px;
+}
+.hud-goal-time {
+  margin-top: 8px;
+  font: 800 24px ui-monospace, Consolas, monospace;
+  letter-spacing: 0;
+  color: #e6e9ff;
 }
 
 .hud-hint {
@@ -360,4 +399,136 @@ body.touch-ui .hud-hint {
   background: rgba(0, 0, 0, 0.4);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 6px;
+}
+
+/* ------------------------------------------------------------ Main menu */
+
+#menu {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 50% 20%, #2a3060 0%, #13162c 60%, #0b0d1a 100%);
+}
+.menu-card {
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.menu-card h1 {
+  margin: 0;
+  font: 900 56px/1 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-shadow: 0 4px 0 #000;
+}
+.menu-preview {
+  width: 140px;
+  height: 140px;
+}
+.menu-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.menu-card input[name='name'],
+.menu-card input[name='seed'] {
+  font: 600 15px system-ui, sans-serif;
+  color: #e6e9ff;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  padding: 8px 10px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.menu-card input[name='name'] {
+  width: 200px;
+}
+.menu-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+.swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+}
+.swatch.selected {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.menu-modes {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.menu-modes button {
+  width: 100%;
+  padding: 12px;
+  font: 800 18px system-ui, sans-serif;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.menu-modes button small {
+  display: block;
+  margin-top: 2px;
+  font: 500 12px system-ui, sans-serif;
+  opacity: 0.7;
+}
+.menu-modes button:hover:not(:disabled),
+.menu-modes button:focus-visible {
+  background: rgba(255, 255, 255, 0.2);
+}
+.menu-modes button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.menu-stage {
+  display: flex;
+  gap: 8px;
+}
+.menu-stage .menu-primary {
+  flex: 1;
+  background: #3b5bdb;
+}
+.menu-stage input {
+  width: 150px;
+}
+.menu-settings {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.3);
+}
+.menu-settings[hidden] {
+  display: none;
+}
+.menu-settings label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.menu-keys {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.55;
+  text-align: center;
 }

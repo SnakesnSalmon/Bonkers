@@ -1,37 +1,88 @@
 /**
- * Stage mode: one generated stage per seed; reach the goal at the bottom.
- * Death (after the death delay), falling out, or R = full restart from the top.
+ * Stage mode (and Daily): one generated stage per seed; reach the goal at
+ * the bottom as fast as possible.
  *
- * Milestone 3 provides generation + goal detection. Milestone 4 adds the
- * timer, best times, the HUD and the daily seed.
+ *  - The timer starts on the first input and stops at the goal. It counts
+ *    physics ticks, so a time is exact and reproducible (seed + input log).
+ *  - Death (after the death delay), falling out, or R = full restart from the
+ *    top, with the timer reset.
+ *  - Local best time per seed (localStorage).
+ *  - Daily: the seed comes from today's UTC date, so everyone gets the same
+ *    stage each day.
  */
 import { CONFIG as C } from '../config.js';
 import { generateStage } from '../level/generator/stageGenerator.js';
+import { getBestTime, recordTime } from '../core/storage.js';
+
+/** Today's daily seed (UTC date), e.g. "daily-2026-11-29". */
+export function dailySeed(date = new Date()) {
+  return `daily-${date.toISOString().slice(0, 10)}`;
+}
 
 export class StageMode {
-  /** @param {string|number} seed */
-  constructor(seed) {
+  /**
+   * @param {string|number} seed
+   * @param {{daily?: boolean}} [opts]
+   */
+  constructor(seed, opts = {}) {
     this.name = 'stage';
+    this.daily = !!opts.daily;
     this.seed = String(seed);
+    this.label = this.daily ? `Daily ${this.seed.replace('daily-', '')}` : 'Stage';
+    this.resetRun();
+  }
+
+  resetRun() {
     this.goalReached = false;
+    this.startTick = null; // tick of the first input (timer start)
+    this.finishTick = null; // tick the goal was reached
+    this.newBest = false;
   }
 
   setup(game) {
     const def = generateStage(this.seed);
     this.report = def.report;
+    this.stageDepth = -def.goalY;
+    this.best = getBestTime(this.seed);
     game.loadLevel(def);
     game.spawnPlayer();
   }
 
-  tick(game, _frame) {
+  tick(game, frame) {
     const player = game.player;
+    if (this.startTick === null && frame && (frame.left || frame.right || frame.jump || frame.down || frame.item || frame.brake)) {
+      this.startTick = game.tickCount;
+    }
     if (player.dead) return;
-    if (!this.goalReached && player.grounded && player.groundPlatform?.kind === 'goal') this.goalReached = true;
+    if (!this.goalReached && player.grounded && player.groundPlatform?.kind === 'goal' && !player.flying) {
+      this.goalReached = true;
+      this.finishTick = game.tickCount;
+      const t = this.time(game);
+      // Runs with debug flight are not records.
+      if (!this.usedFlight && this.startTick !== null) {
+        this.newBest = recordTime(this.seed, t);
+        if (this.newBest) this.best = t;
+      }
+    }
+    if (player.flying) this.usedFlight = true;
     if (player.position.y < game.level.bottomY - C.debug.TEST_RESPAWN_FALL_MARGIN) this.restart(game);
   }
 
+  /** Seconds on the clock: 0 before the first input, frozen at the goal. */
+  time(game) {
+    if (this.startTick === null) return 0;
+    const end = this.finishTick ?? game.tickCount;
+    return (end - this.startTick) * C.world.FIXED_TIMESTEP;
+  }
+
+  /** 0 at the top, 1 at the goal. */
+  progress(game) {
+    return Math.min(1, Math.max(0, -game.player.position.y / this.stageDepth));
+  }
+
   restart(game) {
-    this.goalReached = false;
+    this.resetRun();
+    this.usedFlight = false;
     game.player.respawn(game.level.spawn);
   }
 

@@ -1,8 +1,7 @@
 /**
- * HUD overlay (DOM): title, seed (enter your own or roll a new one), death
- * count, goal banner, a debug readout for tuning, a controls hint and the
- * tuning-panel button. Timer, depth progress, best times, items and modifiers
- * arrive in later milestones.
+ * HUD overlay (DOM): mode + seed, timer, best time, death count, depth
+ * progress, goal banner, an optional debug readout (Settings), the menu and
+ * tuning buttons, and a controls hint. Items and modifiers arrive later.
  *
  * Fall danger has no meter: the screen loses color (renderer) and a whoosh
  * plays (audio) as the fall speed approaches the lethal impact speed.
@@ -12,58 +11,63 @@ import { dangerLevel } from '../render/danger.js';
 
 const DEBUG_INTERVAL = 0.1; // seconds between debug-text refreshes (presentation only)
 
+/** 83.456 -> "1:23.45" */
+export function formatTime(seconds) {
+  if (seconds == null) return '–';
+  const m = Math.floor(seconds / 60);
+  const s = seconds - m * 60;
+  return `${m}:${s.toFixed(2).padStart(5, '0')}`;
+}
+
 export class Hud {
   /**
    * @param {HTMLElement} parent
-   * @param {{modeLabel:string, seed?:string, onSeed?:(seed:string)=>void, onRandomSeed?:()=>void}} opts
+   * @param {{title:string, onMenu?:()=>void}} opts
    */
   constructor(parent, opts) {
     this.root = document.createElement('div');
     this.root.id = 'hud';
-    const seedRow = opts.seed !== undefined
-      ? `<form class="hud-seed" autocomplete="off">
-           <label>Seed <input name="seed" maxlength="24" spellcheck="false" /></label>
-           <button type="submit" title="Play this seed">Go</button>
-           <button type="button" data-cmd="random" title="New random seed (N)">🎲</button>
-         </form>`
-      : '';
     this.root.innerHTML = `
       <div class="hud-top-left">
-        <div class="hud-title">Bonkers <span>${opts.modeLabel}</span></div>
-        ${seedRow}
+        <div class="hud-title">Bonkers <span></span></div>
         <div class="hud-stats"><span class="hud-deaths">Deaths 0</span></div>
         <pre class="hud-debug"></pre>
       </div>
-      <button class="hud-tune" type="button" title="Tuning panel (\`)">⚙</button>
+      <div class="hud-timer" hidden>
+        <div class="hud-time">0:00.00</div>
+        <div class="hud-best">Best –</div>
+      </div>
+      <div class="hud-buttons">
+        <button class="hud-menu" type="button" title="Main menu (Esc)">☰</button>
+        <button class="hud-tune" type="button" title="Tuning panel (\`)">⚙</button>
+      </div>
+      <div class="hud-progress" hidden><div class="hud-progress-fill"></div><div class="hud-progress-ball"></div></div>
       <div class="hud-map-hint" hidden>MAP VIEW: scroll or drag to look around (Shift+scroll: sideways) · M to return</div>
-      <div class="hud-goal" hidden>GOAL!<small>R restart · N new seed</small></div>
-      <div class="hud-hint">A/D move · Space jump (hold = higher) · R restart · N new seed · M map · G paths · F fly · \` tuning</div>
+      <div class="hud-goal" hidden>GOAL!<div class="hud-goal-time"></div><small>R retry · N new stage · Esc menu</small></div>
+      <div class="hud-hint">A/D move · Space jump (hold = higher) · R restart · Esc menu · M map · G paths · F fly · \` tuning</div>
     `;
     parent.appendChild(this.root);
     const $ = (sel) => this.root.querySelector(sel);
+    $('.hud-title span').textContent = opts.title;
     this.debugEl = $('.hud-debug');
     this.deathsEl = $('.hud-deaths');
     this.goalEl = $('.hud-goal');
+    this.goalTimeEl = $('.hud-goal-time');
     this.mapHintEl = $('.hud-map-hint');
+    this.timerEl = $('.hud-timer');
+    this.timeEl = $('.hud-time');
+    this.bestEl = $('.hud-best');
+    this.progressEl = $('.hud-progress');
+    this.progressFill = $('.hud-progress-fill');
+    this.progressBall = $('.hud-progress-ball');
     $('.hud-tune').addEventListener('click', () => this.onTuneClick?.());
-    const form = $('.hud-seed');
-    if (form) {
-      form.seed.value = opts.seed;
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const v = form.seed.value.trim();
-        if (v) opts.onSeed?.(v);
-      });
-      form.querySelector('[data-cmd=random]').addEventListener('click', () => opts.onRandomSeed?.());
-      // Typing in the seed box must not drive the ball.
-      form.addEventListener('keydown', (e) => e.stopPropagation());
-    }
+    $('.hud-menu').addEventListener('click', () => opts.onMenu?.());
     this.onTuneClick = null;
     this.timer = 0;
     this.fpsFrames = 0;
     this.fpsTime = 0;
     this.fps = 0;
-    this.shownDeaths = -1;
+    this.shown = {};
   }
 
   /** Show/hide the map-view hint. */
@@ -71,13 +75,41 @@ export class Hud {
     this.mapHintEl.hidden = !on;
   }
 
+  /** Set text only when it changes (keeps DOM work per frame minimal). */
+  set(el, key, text) {
+    if (this.shown[key] === text) return;
+    this.shown[key] = text;
+    el.textContent = text;
+  }
+
   update(game, frameDt) {
-    if (game.deaths !== this.shownDeaths) {
-      this.shownDeaths = game.deaths;
-      this.deathsEl.textContent = `Deaths ${game.deaths}`;
+    const mode = game.mode;
+    this.set(this.deathsEl, 'deaths', `Deaths ${game.deaths}`);
+
+    // Stage: timer, best time, depth progress.
+    const timed = typeof mode.time === 'function';
+    if (this.timerEl.hidden === timed) {
+      this.timerEl.hidden = !timed;
+      this.progressEl.hidden = !timed;
     }
-    const goal = !!game.mode.goalReached;
+    if (timed) {
+      this.set(this.timeEl, 'time', formatTime(mode.time(game)));
+      this.set(this.bestEl, 'best', `Best ${formatTime(mode.best)}`);
+      const pct = `${(mode.progress(game) * 100).toFixed(1)}%`;
+      if (this.shown.progress !== pct) {
+        this.shown.progress = pct;
+        this.progressFill.style.height = pct;
+        this.progressBall.style.top = pct;
+        this.progressBall.style.background = game.ballColor;
+      }
+    }
+
+    const goal = !!mode.goalReached;
     if (goal === this.goalEl.hidden) this.goalEl.hidden = !goal;
+    if (goal && timed) {
+      const t = formatTime(mode.time(game));
+      this.set(this.goalTimeEl, 'goalTime', mode.newBest ? `${t}  ·  New best!` : mode.usedFlight ? `${t}  ·  (flight used, not recorded)` : t);
+    }
 
     this.fpsFrames++;
     this.fpsTime += frameDt;

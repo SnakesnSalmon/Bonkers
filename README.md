@@ -5,13 +5,15 @@ around like a cylinder, rolling, jumping and dropping from platform to platform.
 Physics by [Planck.js](https://github.com/piqnt/planck.js) (a Box2D port), at a
 fixed timestep so runs are deterministic.
 
-**Status: Milestone 3.** Ball physics, movement, variable jump, air control and
+**Status: Milestone 4.** Ball physics, movement, variable jump, air control and
 horizontal wrap-around with keyboard and touch input (Milestone 1);
 impact-based death, the death effect, full restart and the fall-danger warning
 (Milestone 2); and the seeded stage generator: paths that branch, cross, merge
 and wrap, compound platform shapes with landing surfaces, side-by-side choices,
 momentum gaps, shortcuts, and a fairness check verified in the real physics
-engine (Milestone 3).
+engine (Milestone 3); and complete Stage mode: main menu (name, ball color
+with a live preview, settings), timer, local best times, depth progress and
+the daily seed (Milestone 4).
 
 ## Run locally
 
@@ -29,10 +31,12 @@ npm start
 Then open http://localhost:5173. (Any static server works. ES modules don't load
 from `file://`, so opening `index.html` directly won't work.)
 
-Until the main menu arrives (Milestone 4), the URL picks what you play:
+The page opens on the **main menu** (name, ball color, Stage with optional
+seed, Daily, Settings). Each game is a URL, so you can also link straight to one:
 
 - `http://localhost:5173/?seed=hello`: the generated stage for that seed (any
-  text or number). With no seed, a random one is chosen and put in the URL.
+  text or number).
+- `http://localhost:5173/?daily=1`: today's daily stage (seed from the UTC date).
 - `http://localhost:5173/?level=test`: the hand-made test level. It is laid
   out for a 60-wide stage, so it uses `debug.TEST_LEVEL_STAGE_WIDTH` instead of
   `world.STAGE_WIDTH` (180).
@@ -61,7 +65,8 @@ prints generation reports (platforms, paths, branches, merges, shortcuts, time).
 | Move | A/D or ←/→ | ◀ ▶ |
 | Jump (hold = higher) | Space / W / ↑ | JUMP |
 | Restart | R | — |
-| New random seed | N | 🎲 button (or type a seed) |
+| Back to the main menu | Esc | ☰ button |
+| New random stage | N | (main menu) |
 | Map view (zoomed out; scroll or drag to look around, Shift+scroll sideways) | M | — |
 | Generator overlay (paths, trajectories) | G | — |
 | Debug flight: float through platforms, steer with move/jump/down (`debug.FLIGHT_SPEED`) | F | — |
@@ -132,7 +137,8 @@ src/
   modes/                  mode logic, separate from the core: test level, stage (daily/infinite later)
   render/                 camera (smooth follow across the wrap, fall lookahead), canvas renderer, death effect, fall-danger desaturation
   audio/audio.js          Web Audio: speed whoosh
-  ui/                     HUD (deaths, debug readout) + live tuning panel
+  ui/                     main menu, HUD (timer, best, deaths, depth bar, debug readout), live tuning panel
+  core/storage.js         local saves: profile (name, color), settings, best times
 tests/                    node:test checks of movement, death and the generator
 tools/                    dev server, vendor script, generation report
 vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree, robust-predicates),
@@ -189,6 +195,22 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
 - **Test level.** Two labeled spots are lethal on purpose: a full jump off the
   start edge, and jumping into the momentum gap and missing.
 
+## Design notes (Milestone 4)
+
+- **Timer.** Starts on the first input, stops when the ball lands on the goal;
+  it counts physics ticks, so times are exact and reproducible. Death or R is
+  a full restart (timer reset). Runs that used debug flight aren't recorded.
+- **Best times** are kept per seed in localStorage (`bonkers.bestTimes`). The
+  daily seed is `daily-YYYY-MM-DD` from the UTC date, so everyone gets the
+  same stage each day; the menu shows today's best.
+- **Profile and settings.** Name (trimmed, max `NAME_MAX_LENGTH`, falls back
+  to `DEFAULT_PLAYER_NAME`) and ball color (`BALL_COLOR_OPTIONS`, used in
+  every mode) are saved locally, as are the menu settings (sound, volume,
+  touch controls, debug readout). All storage access is wrapped in try/catch,
+  so the game works without it.
+- **HUD.** Mode and seed, timer, best time, deaths, and a depth bar (top of the
+  stage to the goal) on the right.
+
 ## Design notes (Milestone 3)
 
 - **Paths.** Chains of platforms: leave one over an edge (or jump from a safe
@@ -231,11 +253,10 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
 All values from the spec's config list exist in `config.js`. Used so far:
 `world.*`, `ball.*`, `movement.*`, `jump.*`, `death.*`, `paths.*`,
 `shortcuts.*`, `difficulty.*`, `platforms.*`, `generation.*`, `audio.*`,
-`camera.*`, `ui.*`, `render.*`, `debug.*` and `player.BALL_COLOR_OPTIONS[0]`.
+`camera.*`, `ui.*`, `render.*`, `debug.*` and `player.*`.
 
 | Not used yet | Milestone |
 | --- | --- |
-| `player.NAME_MAX_LENGTH`, `player.DEFAULT_PLAYER_NAME`, color picking from `BALL_COLOR_OPTIONS` | 4 |
 | `infinite.INFINITE_DIFFICULTY_SCALE`, `infinite.INFINITE_HARD_EXTRAPOLATION` | 5 |
 | `perks.*`, `modifiers.*` | 5 |
 | `items.*`, `infinite.ASSIST_*`, `infinite.MAX_FAIRNESS_MARGIN` | 6 |
