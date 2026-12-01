@@ -40,14 +40,16 @@ export class Hud {
       </div>
       <div class="hud-buttons">
         <button class="hud-menu" type="button" title="Main menu (Esc)">☰</button>
+        <button class="hud-perks" type="button" title="Perk menu (P)">✚</button>
         <button class="hud-tune" type="button" title="Tuning panel (\`)">⚙</button>
       </div>
       <div class="hud-progress" hidden><div class="hud-progress-fill"></div><div class="hud-progress-ball"></div></div>
       <div class="hud-wait" hidden>Generating…</div>
+      <div class="hud-perk-ready" hidden>✚ Perk earned: land safely to claim it</div>
       <div class="hud-map-hint" hidden>MAP VIEW: scroll or drag to look around (Shift+scroll: sideways) · M to return</div>
       <div class="hud-goal" hidden>GOAL!<div class="hud-goal-time"></div><small>R retry · N new stage · Esc menu</small></div>
       <div class="hud-over" hidden>RUN OVER<div class="hud-over-depth"></div><small>R new run (same seed) · N new seed · Esc menu</small></div>
-      <div class="hud-hint">A/D move · Space jump (hold = higher) · R restart · Esc menu · M map · G paths · F fly · \` tuning</div>
+      <div class="hud-hint">A/D move · Space jump (hold = higher) · R restart · Esc menu · M map · G paths · F fly · P perks · \` tuning</div>
     `;
     parent.appendChild(this.root);
     const $ = (sel) => this.root.querySelector(sel);
@@ -61,6 +63,7 @@ export class Hud {
     this.modsEl = $('.hud-mods');
     this.mapHintEl = $('.hud-map-hint');
     this.waitEl = $('.hud-wait');
+    this.perkReadyEl = $('.hud-perk-ready');
     this.timerEl = $('.hud-timer');
     this.timeEl = $('.hud-time');
     this.bestEl = $('.hud-best');
@@ -69,7 +72,10 @@ export class Hud {
     this.progressBall = $('.hud-progress-ball');
     $('.hud-tune').addEventListener('click', () => this.onTuneClick?.());
     $('.hud-menu').addEventListener('click', () => opts.onMenu?.());
+    $('.hud-perks').addEventListener('click', () => this.onPerksClick?.());
+    $('.hud-perks').hidden = !C.debug.DEBUG_PERK_MENU;
     this.onTuneClick = null;
+    this.onPerksClick = null;
     this.timer = 0;
     this.fpsFrames = 0;
     this.fpsTime = 0;
@@ -104,10 +110,12 @@ export class Hud {
       // Infinite: waiting for the generator (start, restart, or extreme speed).
       const waiting = !!mode.waiting;
       if (waiting === this.waitEl.hidden) this.waitEl.hidden = !waiting;
+      const earned = !!mode.perkEarned && !mode.over;
+      if (earned === this.perkReadyEl.hidden) this.perkReadyEl.hidden = !earned;
       const over = !!mode.over;
       if (over === this.overEl.hidden) this.overEl.hidden = !over;
       if (over) {
-        this.set(this.overDepthEl, 'overDepth', `Depth ${Math.floor(mode.maxDepth)}${mode.newBest ? '  ·  New best!' : mode.usedFlight ? '  ·  (flight used, not recorded)' : `  ·  best ${Math.floor(mode.best ?? 0)}`}`);
+        this.set(this.overDepthEl, 'overDepth', `Depth ${Math.floor(mode.maxDepth)}${mode.newBest ? '  ·  New best!' : mode.usedDebug ? '  ·  (debug used, not recorded)' : `  ·  best ${Math.floor(mode.best ?? 0)}`}`);
       }
     }
     this.updateModifiers(game.player);
@@ -127,7 +135,7 @@ export class Hud {
     if (goal === this.goalEl.hidden) this.goalEl.hidden = !goal;
     if (goal && timed) {
       const t = formatTime(mode.time(game));
-      this.set(this.goalTimeEl, 'goalTime', mode.newBest ? `${t}  ·  New best!` : mode.usedFlight ? `${t}  ·  (flight used, not recorded)` : t);
+      this.set(this.goalTimeEl, 'goalTime', mode.newBest ? `${t}  ·  New best!` : mode.usedDebug ? `${t}  ·  (debug used, not recorded)` : t);
     }
 
     this.fpsFrames++;

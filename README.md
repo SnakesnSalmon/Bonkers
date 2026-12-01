@@ -76,6 +76,7 @@ prints generation reports (platforms, paths, branches, merges, shortcuts, time).
 | Generator overlay (paths, trajectories) | G | — |
 | Debug flight: float through platforms, steer with move/jump/down (`debug.FLIGHT_SPEED`) | F | — |
 | Tuning panel | ` (backquote) | ⚙ button |
+| Debug perk menu: give yourself any perk/stacks; pauses the game; runs using it aren't recorded (`debug.DEBUG_PERK_MENU`) | P | ✚ button |
 | Use item (Milestone 6) | E / Shift | ITEM |
 | Ground pound / air brake (when owned) | S/↓ · Q | ▼ · BRAKE (appear once owned) |
 | Choose perk | 1 / 2 / 3 or click | tap a card |
@@ -250,7 +251,10 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
   (`bonkers.bestDepth`). Death ends the run (checkpoint respawns come with
   items in Milestone 6). Runs that used debug flight aren't recorded.
 - **Perks.** At `PERK_FIRST_DEPTH`, then at intervals growing by
-  `PERK_INTERVAL_GROWTH`, the game pauses with `PERK_CHOICE_COUNT` cards,
+  `PERK_INTERVAL_GROWTH`, a perk is earned; it is handed out the next time
+  the ball is on the ground and alive ("land safely to claim it"), so a long
+  fall past several milestones earns just one. The game pauses with
+  `PERK_CHOICE_COUNT` cards,
   rolled from their own seeded stream (weighted by `RARITY_WEIGHTS`, no
   duplicates, `MODIFIER_MAX_STACK` respected). Only modifiers for now; items
   and upgrades join the pool in Milestone 6. Every run starts with the base ball.

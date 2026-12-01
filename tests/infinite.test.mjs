@@ -157,7 +157,7 @@ test('infinite mode: chunks join and leave the world with depth (in-thread produ
   assert.equal(mode.lastAdded, 5 + L);
   assert.equal(mode.released, 5 - C.infinite.INFINITE_RELEASE_CHUNKS - 1);
   for (let k = 0; k <= mode.released; k++) assert.ok(!mode.loaded.has(k), `chunk ${k} released`);
-  assert.ok(mode.usedFlight, 'flight disqualifies the best depth');
+  assert.ok(mode.usedDebug, 'flight disqualifies the best depth');
   // Same seed, same platforms as the bare generator.
   const { chunks } = stream('mode-stream', 6 + L);
   const want = chunks.slice(mode.released + 1).flatMap((c) => c.platforms.map((p) => p.outline));
@@ -183,4 +183,31 @@ test('infinite: every platform handed to the game keeps a way down', () => {
       assert.ok(on, `${seed}: platform ${n.id} (chunk ${g.chunkOf(n)}) has a way down`);
     }
   }
+});
+
+test('perks: earned at a milestone, handed out on the next safe landing; one per fall', () => {
+  const mode = new InfiniteMode('perk-landing', { worker: false });
+  new Game(mode);
+  const player = { grounded: false, dead: false, flying: false, modifiers: [] };
+  // Fall past three milestones without touching the ground.
+  mode.maxDepth = perkDepth(2) + 10;
+  mode.updatePerks(player);
+  assert.ok(mode.perkEarned && !mode.pendingPerk, 'earned, not shown while falling');
+  player.flying = true;
+  player.grounded = true;
+  mode.updatePerks(player);
+  assert.ok(!mode.pendingPerk, 'not while flying');
+  player.flying = false;
+  player.dead = true;
+  mode.updatePerks(player);
+  assert.ok(!mode.pendingPerk, 'not when the landing killed the ball');
+  player.dead = false;
+  mode.updatePerks(player);
+  assert.ok(mode.pendingPerk?.length, 'popup on a safe landing');
+  mode.choosePerk({ player }, 0);
+  assert.equal(player.modifiers.length, 1);
+  // The milestones passed during that fall don't give more perks.
+  mode.updatePerks(player);
+  assert.ok(!mode.perkEarned && !mode.pendingPerk, 'one perk for the whole fall');
+  assert.equal(mode.nextPerkDepth, perkDepth(3));
 });

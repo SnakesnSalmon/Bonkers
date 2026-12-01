@@ -58,13 +58,14 @@ export class StageMode {
       this.goalReached = true;
       this.finishTick = game.tickCount;
       const t = this.time(game);
-      // Runs with debug flight are not records.
-      if (!this.usedFlight && this.startTick !== null) {
+      // Runs with debug flight or debug perks are not records.
+      if (!this.usedDebug && this.startTick !== null) {
         this.newBest = recordTime(this.seed, t);
         if (this.newBest) this.best = t;
       }
     }
-    if (player.flying) this.usedFlight = true;
+    // Stage has no perks: any modifier came from the debug perk menu.
+    if (player.flying || player.modifiers.length) this.usedDebug = true;
     if (player.position.y < game.level.bottomY - C.debug.TEST_RESPAWN_FALL_MARGIN) this.restart(game);
   }
 
@@ -82,7 +83,7 @@ export class StageMode {
 
   restart(game) {
     this.resetRun();
-    this.usedFlight = false;
+    this.usedDebug = false;
     game.player.respawn(game.level.spawn);
   }
 

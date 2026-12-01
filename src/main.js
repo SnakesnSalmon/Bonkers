@@ -25,6 +25,8 @@ import { Hud } from './ui/hud.js';
 import { Menu } from './ui/menu.js';
 import { TuningPanel } from './ui/tuningPanel.js';
 import { PerkPopup } from './ui/perkPopup.js';
+import { PerkMenu } from './ui/perkMenu.js';
+import { computePlayerStats } from './modifiers/stats.js';
 import { AudioManager } from './audio/audio.js';
 import { dangerLevel } from './render/danger.js';
 
@@ -98,12 +100,27 @@ function runGame() {
   });
   hud.onTuneClick = () => tuning.toggle();
   const perks = new PerkPopup(uiRoot, (i) => game.mode.choosePerk?.(game, i));
+  // Debug perk menu (P): any modifier, any stacks; pauses the game while open.
+  const perkMenu = new PerkMenu(uiRoot, {
+    getGame: () => game,
+    // Stats now, so the HUD and touch buttons update while paused (the body
+    // picks them up on the next physics step).
+    onChange: () => (game.player.stats = computePlayerStats(game.player.modifiers)),
+  });
+  const togglePerkMenu = () => {
+    if (C.debug.DEBUG_PERK_MENU) perkMenu.toggle();
+  };
+  hud.onPerksClick = togglePerkMenu;
 
   // Non-gameplay keys: menu, tuning panel, new seed, map view, path overlay, flight.
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.target?.tagName === 'INPUT') return;
-    if (e.code === 'Escape') {
+    if (e.code === 'Escape' && perkMenu.open) {
+      perkMenu.close();
+    } else if (e.code === 'Escape') {
       goToMenu();
+    } else if (e.code === 'KeyP') {
+      togglePerkMenu();
     } else if (e.code === 'Backquote') {
       tuning.toggle();
       e.preventDefault();
@@ -180,8 +197,8 @@ function runGame() {
     const step = C.world.FIXED_TIMESTEP;
     accumulator += frameDt;
 
-    // Perk popup open: the game is paused (no physics steps).
-    if (game.mode.paused) accumulator = 0;
+    // Perk popup or perk menu open: the game is paused (no physics steps).
+    if (game.mode.paused || perkMenu.open) accumulator = 0;
     let steps = 0;
     while (accumulator >= step && steps < C.world.MAX_STEPS_PER_FRAME) {
       const { frame: inputFrame, meta } = input.sample();

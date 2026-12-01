@@ -276,8 +276,8 @@ export const CONFIG = {
   // Perks (Milestone 5)
   // ===================================================================
   perks: {
-    PERK_FIRST_DEPTH: 300,
-    PERK_DEPTH_INTERVAL: 400,
+    PERK_FIRST_DEPTH: 100,
+    PERK_DEPTH_INTERVAL: 200,
     PERK_INTERVAL_GROWTH: 1.1,
     PERK_CHOICE_COUNT: 3,
     PERK_CATEGORY_WEIGHTS: { modifier: 0.6, item: 0.25, upgrade: 0.15 },
@@ -472,6 +472,7 @@ export const CONFIG = {
     DEBUG_SHOW_CONTACTS: false, // draw the ground normal under the ball
     DEBUG_SHOW_PATHS: false, // generator overlay: path guides + validated trajectories (toggle with G)
     FLIGHT_SPEED: 30, // debug flight (toggle with F): units/second in each direction
+    DEBUG_PERK_MENU: true, // (added) P / the ✚ button: give yourself any perk (runs using it aren't recorded)
     TEST_RESPAWN_FALL_MARGIN: 25, // falling this far below the level's bottom respawns the ball
     // The hand-made test level (?level=test) is laid out for a 60-wide stage
     // (its platforms cross the wrap seam at 60), so it uses this width.

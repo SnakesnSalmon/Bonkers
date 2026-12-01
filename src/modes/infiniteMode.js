@@ -83,9 +83,10 @@ export class InfiniteMode {
     this.perkIndex = 0;
     this.nextPerkDepth = perkDepth(0);
     this.pendingPerk = null;
+    this.perkEarned = false; // a milestone was passed; the perk comes on the next landing
     this.choices = []; // picks made this run (for run recording later)
     this.newBest = false;
-    this.usedFlight = false;
+    this.usedDebug = false;
   }
 
   // --- Producers ---------------------------------------------------------------
@@ -262,23 +263,35 @@ export class InfiniteMode {
 
   tick(game, _frame) {
     const player = game.player;
-    if (player.flying) this.usedFlight = true;
+    if (player.flying) this.usedDebug = true;
     this.fill(game);
     this.release(game);
     if (player.dead || this.over) return;
     const depth = this.currentDepth(game);
     if (depth > this.maxDepth) this.maxDepth = depth;
-    // Perk popup at depth milestones: the game pauses until a choice is made.
-    if (!this.pendingPerk && this.maxDepth >= this.nextPerkDepth) {
-      const owned = new Map(player.modifiers.map((m) => [m.def.id, m.stacks]));
-      const choices = rollPerkChoices(this.perkRng, owned);
-      if (choices.length) this.pendingPerk = choices;
-      else this.advancePerk(); // everything maxed out
-    }
+    this.updatePerks(player);
   }
 
+  /**
+   * Passing a depth milestone earns a perk; it's handed out (popup, game
+   * paused) the next time the ball is on the ground, alive. Milestones passed
+   * while a perk is waiting don't add more, so a long fall earns one perk.
+   */
+  updatePerks(player) {
+    if (this.pendingPerk) return;
+    if (!this.perkEarned && this.maxDepth >= this.nextPerkDepth) this.perkEarned = true;
+    if (!this.perkEarned || !player.grounded || player.dead || player.flying) return;
+    this.perkEarned = false;
+    const owned = new Map(player.modifiers.map((m) => [m.def.id, m.stacks]));
+    const choices = rollPerkChoices(this.perkRng, owned);
+    if (choices.length) this.pendingPerk = choices;
+    else this.advancePerk(); // everything maxed out
+  }
+
+  /** Next milestone below the deepest point reached (those passed while waiting are skipped). */
   advancePerk() {
-    this.perkIndex++;
+    do this.perkIndex++;
+    while (perkDepth(this.perkIndex) <= this.maxDepth);
     this.nextPerkDepth = perkDepth(this.perkIndex);
   }
 
@@ -303,7 +316,7 @@ export class InfiniteMode {
   afterDeath(_game) {
     if (this.over) return;
     this.over = true;
-    if (!this.usedFlight && (this.best === null || this.maxDepth > this.best)) {
+    if (!this.usedDebug && (this.best === null || this.maxDepth > this.best)) {
       this.best = this.maxDepth;
       this.newBest = true;
       save('bestDepth', this.best);
