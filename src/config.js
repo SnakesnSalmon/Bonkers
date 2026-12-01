@@ -403,7 +403,7 @@ export const CONFIG = {
     // (added) Where the party server runs. Empty = ws://<this page's host>:PARTY_SERVER_PORT
     // when the page is served locally; set it to your deployed server (e.g.
     // 'wss://bonkers-party.onrender.com') when hosting the game.
-    PARTY_SERVER_URL: '',
+    PARTY_SERVER_URL: 'wss://bonkers-ip26.onrender.com',
     PARTY_SERVER_PORT: 2567,
     PARTY_GHOST_ALPHA: 0.45, // (added) other players' balls: opacity
     // (added) Words the server masks in chat (lowercase; matched as whole words).
