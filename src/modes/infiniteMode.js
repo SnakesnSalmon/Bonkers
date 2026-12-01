@@ -414,8 +414,10 @@ export class InfiniteMode {
     this.fill(game);
     this.release(game);
     if (player.dead || this.over) return;
+    // The score: the deepest point where the ball touched a platform (alive).
+    // Falling further, or the fall that kills, doesn't count.
     const depth = this.currentDepth(game);
-    if (depth > this.maxDepth) this.maxDepth = depth;
+    if (player.contactCount > 0 && depth > this.maxDepth) this.maxDepth = depth;
     this.updatePerks(player);
   }
 
@@ -468,8 +470,9 @@ export class InfiniteMode {
     this.advancePerk();
   }
 
-  depth(game) {
-    return this.over ? this.maxDepth : this.currentDepth(game);
+  /** The depth shown on the HUD: the score (deepest platform touched). */
+  depth(_game) {
+    return this.maxDepth;
   }
 
   /**

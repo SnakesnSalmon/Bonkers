@@ -1425,3 +1425,19 @@ body.touch-ui .hud-hint {
 #ui.party-results .hud-goal {
   display: none;
 }
+.hud-progress-dot {
+  position: absolute;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  opacity: 0.85;
+}
+.hud-progress-dot[hidden] {
+  display: none;
+}
+.hud-progress-ball {
+  z-index: 1;
+}

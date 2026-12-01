@@ -134,8 +134,8 @@ test('party infinite: the race ends when every run is over; deepest wins', async
   const rooms = await party(2);
   const [host, guest] = rooms;
   await startRace(rooms, 'infinite');
-  host.send('pos', { x: 5, y: -30, vx: 0, vy: -10, a: 0, r: 0 });
-  guest.send('pos', { x: 5, y: -12, vx: 0, vy: -10, a: 0, r: 0 });
+  host.send('pos', { x: 5, y: -30, vx: 0, vy: -10, a: 0, r: 0, d: 30 });
+  guest.send('pos', { x: 5, y: -12, vx: 0, vy: -10, a: 0, r: 0, d: 12 });
   await until(() => host.state.players.get(host.sessionId).depth > 0, 2000, 'depth');
   host.send('over', { depth: 31 });
   await wait(150);
@@ -217,4 +217,17 @@ test('perks: same seed, same cards at the same milestone, whatever was picked be
   // The second popup's own stream is the same; only options the earlier pick
   // made impossible (e.g. the item now held) can differ.
   assert.ok(a.filter((k) => b.includes(k)).length >= 2, `${a} vs ${b}`);
+});
+
+test('party depth: the client score (deepest platform touched), never deeper than the ball was seen', async () => {
+  const rooms = await party(2);
+  const [host, guest] = rooms;
+  await startRace(rooms, 'stage');
+  host.send('pos', { x: 5, y: -20, vx: 0, vy: -10, a: 0, r: 0, d: 14 });
+  await until(() => guest.state.players.get(host.sessionId).depth === 14, 2000, 'score depth');
+  await wait(150);
+  host.send('pos', { x: 5, y: -24, vx: 0, vy: -10, a: 0, r: 0, d: 500 }); // claims more than it has been
+  await until(() => guest.state.players.get(host.sessionId).depth > 14, 2000, 'capped depth');
+  assert.equal(guest.state.players.get(host.sessionId).depth, 25, 'capped at the deepest seen (+1)');
+  await leaveAll(rooms);
 });

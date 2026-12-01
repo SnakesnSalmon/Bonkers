@@ -455,6 +455,7 @@ function runGame(replay = null, party = null) {
     game.mode.background?.();
 
     race?.frame(game, frameDt);
+    if (race) hud.setDepthDots(race.depthDots(game));
     renderer.render(game, accumulator / step, frameDt, race ? { ghosts: race.ghostList(), follow: race.followTarget() } : {});
     hud.update(game, frameDt);
     perks.update(replay ? null : (game.mode.pendingPerk ?? null), game.mode.nextPerkDepth ?? 0);

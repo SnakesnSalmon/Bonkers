@@ -134,6 +134,38 @@ export class Hud {
     this.root.querySelector('.hud-hint').textContent = 'A/D move · Space jump · E item · R restart (stage) · Enter chat · Esc party menu · M map';
   }
 
+  /**
+   * Party depth bar: one dot per player in their color (ours on top, with the
+   * fill), from PartyRace.depthDots().
+   * @param {{frac:number, color:string, mine:boolean, name:string}[]} dots
+   */
+  setDepthDots(dots) {
+    this.dots = dots;
+    this.dotEls ??= [];
+    const others = dots.filter((d) => !d.mine);
+    while (this.dotEls.length < others.length) {
+      const el = document.createElement('div');
+      el.className = 'hud-progress-dot';
+      this.progressEl.insertBefore(el, this.progressBall);
+      this.dotEls.push(el);
+    }
+    this.dotEls.forEach((el, i) => {
+      const d = others[i];
+      el.hidden = !d;
+      if (!d) return;
+      el.style.top = `${(d.frac * 100).toFixed(1)}%`;
+      el.style.background = d.color;
+      el.title = d.name;
+    });
+    const me = dots.find((d) => d.mine);
+    if (me) {
+      const pct = `${(me.frac * 100).toFixed(1)}%`;
+      this.progressFill.style.height = pct;
+      this.progressBall.style.top = pct;
+      this.progressBall.style.background = me.color;
+    }
+  }
+
   /** Results-screen buttons (watch / copy the replay of the attempt that just ended). */
   setRunActions(visible) {
     if (this.runEl.hidden === !visible) return;
@@ -181,7 +213,8 @@ export class Hud {
     const timed = typeof mode.time === 'function';
     const deep = typeof mode.depth === 'function';
     if (this.timerEl.hidden === (timed || deep)) this.timerEl.hidden = !(timed || deep);
-    if (this.progressEl.hidden === timed) this.progressEl.hidden = !timed;
+    const bar = timed || !!this.dots; // parties show the bar in every mode
+    if (this.progressEl.hidden === bar) this.progressEl.hidden = !bar;
     if (deep) {
       this.set(this.timeEl, 'time', `${Math.floor(mode.depth(game))}`);
       this.set(this.bestEl, 'best', `depth · best ${mode.best == null ? '–' : Math.floor(mode.best)}`);
@@ -201,6 +234,8 @@ export class Hud {
     if (timed) {
       this.set(this.timeEl, 'time', formatTime(mode.time(game)));
       this.set(this.bestEl, 'best', `Best ${formatTime(mode.best)}`);
+    }
+    if (timed && !this.dots) {
       const pct = `${(mode.progress(game) * 100).toFixed(1)}%`;
       if (this.shown.progress !== pct) {
         this.shown.progress = pct;

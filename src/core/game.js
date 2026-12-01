@@ -47,6 +47,8 @@ export class Game {
     this.attempt = 0;
     this.attemptStartTick = 0;
     this.stepped = false; // inside tick(): past this tick's physics step
+    /** Deepest point the ball has touched a platform at (alive), over the whole game (party placements). */
+    this.deepestTouch = 0;
     mode.setup(this);
   }
 
@@ -117,6 +119,7 @@ export class Game {
     if (!player.dead) {
       player.postStep(dt);
       if (player.pendingDeath) this.killPlayer();
+      else if (player.contactCount > 0 && !player.flying) this.deepestTouch = Math.max(this.deepestTouch, -player.position.y);
     } else {
       this.deathTimer -= dt;
       if (this.deathTimer <= 0) this.mode.afterDeath(this);

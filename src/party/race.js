@@ -159,7 +159,7 @@ export class PartyRace {
       this.sendAt = t + 1 / C.party.PARTY_NETWORK_TICK_RATE;
       const p = pl.position;
       const v = pl.velocity;
-      this.room.send('pos', { x: p.x, y: p.y, vx: v.x, vy: v.y, a: pl.angle, r: game.attempt * 1000 + pl.respawnId, dead: pl.dead || !!game.mode.over });
+      this.room.send('pos', { x: p.x, y: p.y, vx: v.x, vy: v.y, a: pl.angle, r: game.attempt * 1000 + pl.respawnId, dead: pl.dead || !!game.mode.over, d: this.score(game) });
     }
     // Results of our own race.
     if (this.mode !== 'infinite' && game.mode.goalReached && !this.sentFinish) {
@@ -221,10 +221,41 @@ export class PartyRace {
     return out;
   }
 
+  /**
+   * Depth bar (party): every racer as a dot in their color, at their current
+   * depth (or their final one once done). Stage: 0 = top, 1 = the goal.
+   * Infinite: scaled to the deepest racer.
+   * @returns {{frac:number, color:string, mine:boolean, name:string}[]}
+   */
+  depthDots(game) {
+    const s = this.room.state;
+    const t = now();
+    const list = [];
+    s.players.forEach((p, id) => {
+      if (!p.racing) return;
+      const mine = id === this.room.sessionId;
+      const done = this.mode === 'infinite' ? p.over || (mine && game.mode.over) : p.finished || (mine && game.mode.goalReached);
+      let depth;
+      if (mine) depth = done ? this.score(game) : -game.player.position.y;
+      else {
+        const g = done ? null : this.ghosts.at(id, t);
+        depth = g ? -g.y : p.depth;
+      }
+      list.push({ depth: Math.max(0, depth), color: p.color, mine, name: p.name });
+    });
+    const scale = this.mode === 'infinite' ? Math.max(100, ...list.map((d) => d.depth)) * 1.15 : game.mode.stageDepth || 1;
+    return list.map((d) => ({ ...d, frac: Math.min(1, d.depth / scale) }));
+  }
+
   /** What the camera follows while we watch someone (or null: our own ball). */
   followTarget() {
     if (!this.watch) return null;
     return this.ghosts.at(this.watch, now());
+  }
+
+  /** Our depth for the placements: the deepest point we touched a platform at (not where a fall took us). */
+  score(game) {
+    return this.mode === 'infinite' ? game.mode.maxDepth ?? 0 : game.deepestTouch ?? 0;
   }
 
   /** Live placements: stage = finished by time, then by depth; infinite = by depth. */
@@ -234,7 +265,7 @@ export class PartyRace {
     s.players.forEach((p, id) => {
       if (!p.racing && s.phase !== 'lobby') return;
       const mine = id === this.room.sessionId;
-      const depth = mine ? Math.max(p.depth, this.mode === 'infinite' ? game.mode.maxDepth ?? 0 : -game.player.position.y) : p.depth;
+      const depth = mine && game.player ? Math.max(p.depth, this.score(game)) : p.depth;
       rows.push({ id, name: p.name, color: p.color, finished: p.finished, time: p.time, depth, over: p.over, connected: p.connected, place: p.place, mine });
     });
     const inf = this.mode === 'infinite';
@@ -269,7 +300,7 @@ export class PartyRace {
       this.resultsHtml = null;
       return;
     }
-    const rows = this.ranking({ mode: {}, player: { position: { y: 0 } } }).filter((r) => r.place);
+    const rows = this.ranking({ mode: {} }).filter((r) => r.place);
     const inf = this.mode === 'infinite';
     const host = s.hostId === this.room.sessionId;
     const html = `

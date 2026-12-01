@@ -268,7 +268,11 @@ export class PartyRoom extends Room {
       if (moved > P().PARTY_MAX_SPEED * dt + P().PARTY_MAX_JUMP) return;
     }
     net.lastPos = { x, y, r, at: now };
-    p.depth = Math.max(p.depth, -y);
+    // Depth for the placements: the client's score (deepest platform touched),
+    // never deeper than the ball has actually been seen.
+    net.deepest = Math.max(net.deepest ?? 0, -y);
+    const d = finite(msg.d) ? msg.d : 0;
+    p.depth = Math.max(p.depth, Math.min(d, net.deepest + 1));
     this.broadcast('ghost', { id: client.sessionId, x, y, vx, vy, a, r, dead: !!msg.dead }, { except: client });
   }
 
@@ -290,7 +294,8 @@ export class PartyRoom extends Room {
     const p = this.state.players.get(client.sessionId);
     if (this.state.phase !== 'race' || !p?.racing || p.over || this.state.mode !== 'infinite') return;
     const depth = Number(msg?.depth);
-    if (finite(depth) && depth >= 0) p.depth = Math.max(p.depth, Math.min(depth, p.depth + P().PARTY_MAX_JUMP));
+    const seen = this.net.get(client.sessionId)?.deepest ?? 0;
+    if (finite(depth) && depth >= 0) p.depth = Math.max(p.depth, Math.min(depth, seen + 1));
     p.over = true;
     this.checkRaceEnd();
   }

@@ -212,3 +212,30 @@ test('perks: earned at a milestone, handed out on the next safe landing; one per
   assert.ok(!mode.perkEarned && !mode.pendingPerk, 'one perk for the whole fall');
   assert.equal(mode.nextPerkDepth, perkDepth(3));
 });
+
+test('infinite score: the deepest point touching a platform, not where a fall goes', () => {
+  const mode = new InfiniteMode('touch-score', { worker: false });
+  const g = new Game(mode);
+  const run = (n) => {
+    for (let i = 0; i < n; i++) g.tick(emptyFrame(), new Set());
+  };
+  run(60);
+  assert.ok(g.player.grounded);
+  const start = mode.maxDepth;
+  // Into open air far below the start, falling: the score doesn't follow.
+  const b = g.player.body;
+  b.setTransform(new Vec2(g.player.position.x, -200), 0);
+  b.setLinearVelocity(new Vec2(0, -5));
+  run(5);
+  assert.ok(!g.player.grounded && -g.player.position.y > 200);
+  assert.equal(mode.maxDepth, start, 'a fall alone does not raise the score');
+  assert.equal(mode.depth(g), start, 'the HUD shows the score');
+  // Land on a platform down there: now it counts.
+  const pf = g.level.platforms.find((p) => p.bounds.maxY < -150 && p.bounds.maxX - p.bounds.minX > 4);
+  const top = pf.outline.reduce((m, [, y]) => Math.max(m, y), -Infinity);
+  b.setTransform(new Vec2((pf.bounds.minX + pf.bounds.maxX) / 2, top + 1.3), 0);
+  b.setLinearVelocity(new Vec2(0, 0));
+  run(40);
+  assert.ok(mode.maxDepth > 150, `score after landing: ${mode.maxDepth.toFixed(1)}`);
+  assert.ok(Math.abs(g.deepestTouch - mode.maxDepth) < 1e-9);
+});
