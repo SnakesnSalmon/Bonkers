@@ -33,7 +33,14 @@ export class Menu {
           </div>
           <button type="button" data-cmd="daily">Daily <small>${today.replace('daily-', '')} · best ${formatTime(dailyBest)}</small></button>
           <button type="button" data-cmd="infinite">Infinite <small>best depth ${getBestDepth() == null ? '–' : Math.floor(getBestDepth())} · uses the seed box too</small></button>
-          <button type="button" disabled>Party <small>coming soon</small></button>
+          <button type="button" data-cmd="party">Party <small>race your friends (up to ${C.party.PARTY_MAX_PLAYERS})</small></button>
+          <div class="menu-party" hidden>
+            <button type="button" data-cmd="party-new" class="menu-primary">Create a party</button>
+            <div class="menu-party-join">
+              <input name="party" placeholder="code" maxlength="${C.party.PARTY_CODE_LENGTH}" spellcheck="false" autocomplete="off" />
+              <button type="button" data-cmd="party-join">Join</button>
+            </div>
+          </div>
           <button type="button" data-cmd="settings">Settings</button>
         </div>
         <div class="menu-replays" hidden></div>
@@ -43,6 +50,7 @@ export class Menu {
           <label><span>Touch controls</span>
             <select data-set="ui.TOUCH_CONTROLS"><option value="auto">auto</option><option value="always">always</option><option value="never">never</option></select>
           </label>
+          <label><span>Party chat</span><input type="checkbox" data-set="party.CHAT_ENABLED_DEFAULT" /></label>
           <label><span>Debug readout</span><input type="checkbox" data-set="debug.DEBUG_HUD" /></label>
         </div>
         <p class="menu-keys">Keys: A/D move · Space jump · E item · R restart · Esc pause</p>
@@ -98,8 +106,25 @@ export class Menu {
       if (cmd === 'daily') opts.onDaily();
       if (cmd === 'infinite') opts.onInfinite(seedInput.value.trim());
       if (cmd === 'settings') $('.menu-settings').hidden = !$('.menu-settings').hidden;
+      if (cmd === 'party') {
+        $('.menu-party').hidden = !$('.menu-party').hidden;
+        if (!$('.menu-party').hidden) $('input[name=party]').focus();
+      }
+      if (cmd === 'party-new') location.search = 'party=new';
+      if (cmd === 'party-join') joinParty();
       const watch = e.target.closest('[data-watch]')?.dataset.watch;
       if (watch) location.search = `run=${watch}`;
+    });
+
+    // Party: join by code (any case).
+    const partyInput = $('input[name=party]');
+    const joinParty = () => {
+      const code = partyInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (code.length === C.party.PARTY_CODE_LENGTH) location.search = `party=${code}`;
+      else partyInput.focus();
+    };
+    partyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') joinParty();
     });
 
     // Your best recorded runs (watch them again).

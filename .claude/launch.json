@@ -4,8 +4,18 @@
     {
       "name": "bonkers",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["tools/serve.mjs"],
+      "runtimeArgs": [
+        "tools/serve.mjs"
+      ],
       "port": 5173
+    },
+    {
+      "name": "party-server",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "server/index.mjs"
+      ],
+      "port": 2567
     }
   ]
 }

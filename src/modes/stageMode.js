@@ -23,11 +23,13 @@ export function dailySeed(date = new Date()) {
 export class StageMode {
   /**
    * @param {string|number} seed
-   * @param {{daily?: boolean}} [opts]
+   * @param {{daily?: boolean, raceClock?: boolean}} [opts]  raceClock (party races): the timer
+   *   runs from the race start (tick 0), through restarts; no local best times
    */
   constructor(seed, opts = {}) {
     this.name = 'stage';
     this.daily = !!opts.daily;
+    this.raceClock = !!opts.raceClock;
     this.seed = String(seed);
     this.label = this.daily ? `Daily ${this.seed.replace('daily-', '')}` : 'Stage';
     this.resetRun();
@@ -35,7 +37,7 @@ export class StageMode {
 
   resetRun() {
     this.goalReached = false;
-    this.startTick = null; // tick of the first input (timer start)
+    this.startTick = this.raceClock ? 0 : null; // tick of the first input (timer start); a race: its start
     this.finishTick = null; // tick the goal was reached
     this.newBest = false;
   }
@@ -60,7 +62,7 @@ export class StageMode {
       this.finishTick = game.tickCount;
       const t = this.time(game);
       // Runs with debug flight or debug perks are not records.
-      if (!this.usedDebug && this.startTick !== null) {
+      if (!this.usedDebug && this.startTick !== null && !this.raceClock) {
         this.newBest = recordTime(this.seed, t);
         if (this.newBest) this.best = t;
       }

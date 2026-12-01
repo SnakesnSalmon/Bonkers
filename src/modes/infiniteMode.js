@@ -53,9 +53,14 @@ export function applyPerk(player, choice) {
 }
 
 export class InfiniteMode {
-  /** @param {string|number} seed  @param {{worker?: boolean}} [opts] */
+  /**
+   * @param {string|number} seed
+   * @param {{worker?: boolean, party?: boolean}} [opts]  party: perk popups don't
+   *   pause the game (main.js runs it in slow motion and picks for the player in time)
+   */
   constructor(seed, opts = {}) {
     this.name = 'infinite';
+    this.party = !!opts.party;
     this.seed = String(seed);
     this.label = 'Infinite';
     this.useWorker = opts.worker ?? typeof Worker !== 'undefined';
@@ -63,7 +68,7 @@ export class InfiniteMode {
 
   /** Paused while a perk popup is open, or while waiting for a chunk (or for what the next popup must know). */
   get paused() {
-    return !!this.pendingPerk || this.waiting || this.waitingPerk;
+    return (!!this.pendingPerk && !this.party) || this.waiting || this.waitingPerk;
   }
 
   setup(game) {
@@ -73,7 +78,6 @@ export class InfiniteMode {
     this.game = game;
     const seedInt = hashSeed(this.seed);
     this.seedInt = seedInt;
-    this.perkRng = new Rng((seedInt ^ PERK_STREAM) >>> 0);
     this.ready = new Map(); // chunk -> {platforms, withdrawn} produced, not yet in the world
     this.loaded = new Map(); // chunk -> Platform[] in the world (placed platforms included)
     // While a Checkpoint is planted: released chunks it would need again on a
@@ -437,8 +441,12 @@ export class InfiniteMode {
     this.waitingPerk = false;
     this.perkEarned = false;
     const owned = new Map(player.modifiers.map((m) => [m.def.id, m.stacks]));
-    let choices = rollPerkChoices(this.perkRng, owned, player.item);
-    choices = guaranteeAssist(this.perkRng, choices, owned, player.item, this.assistNeeds(player));
+    // Each popup has its own seeded stream (by milestone): the same seed offers
+    // the same cards at the same depth whatever was picked before (party
+    // players see the same choices).
+    const rng = new Rng((this.seedInt ^ PERK_STREAM ^ Math.imul(this.perkIndex + 1, 0x85ebca6b)) >>> 0);
+    let choices = rollPerkChoices(rng, owned, player.item);
+    choices = guaranteeAssist(rng, choices, owned, player.item, this.assistNeeds(player));
     if (choices.length) this.pendingPerk = choices;
     else this.advancePerk(); // everything maxed out
   }

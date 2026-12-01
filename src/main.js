@@ -7,6 +7,7 @@
  *   ?infinite=1&seed=abc   Infinite mode (random seed if none)
  *   ?level=test      the hand-made test level
  *   ?run=<code>      watch a recorded run (replay/runs.js share code)
+ *   ?party=CODE      a party (lobby, then races in this same page); ?party=new creates one
  *
  * Each page load runs one game. Physics always advances in FIXED_TIMESTEP
  * steps (deterministic); rendering runs at the display rate and interpolates
@@ -35,6 +36,9 @@ import { leaderboard, rankable } from './online/leaderboard.js';
 import { formatTime } from './ui/hud.js';
 import { Sfx } from './audio/sfx.js';
 import { GameEvents } from './ui/events.js';
+import { connectParty, forgetParty } from './party/net.js';
+import { Lobby } from './party/lobby.js';
+import { PartyRace } from './party/race.js';
 
 const canvas = document.getElementById('game');
 const uiRoot = document.getElementById('ui');
@@ -55,7 +59,9 @@ const goToMenu = () => {
   location.search = '';
 };
 
-if (params.has('run')) {
+if (params.has('party')) {
+  runParty(params.get('party'));
+} else if (params.has('run')) {
   // Watch a recorded run.
   decodeRunCode(params.get('run'))
     .then((rec) => runGame(rec))
@@ -81,8 +87,80 @@ function resultText(result) {
   return 'unfinished';
 }
 
-/** @param {object|null} replay  a recording to watch instead of playing */
-function runGame(replay = null) {
+/** A message panel (connecting, errors) with an optional main-menu button. */
+function showPanel(text, withButton = false) {
+  const el = document.createElement('div');
+  el.className = 'party-panel';
+  el.innerHTML = `<div class="menu-card"><h1>Bonkers</h1><p></p>${withButton ? '<button type="button">Main menu</button>' : ''}</div>`;
+  el.querySelector('p').textContent = text;
+  el.querySelector('button')?.addEventListener('click', goToMenu);
+  uiRoot.appendChild(el);
+  return el;
+}
+
+/**
+ * Party page: connect (create / join / rejoin our seat), show the lobby; when
+ * a race we're in counts down, start the game in this same page (the stage is
+ * generated during the countdown). A rematch reloads the page, which takes the
+ * same seat again (net.js), back in the lobby.
+ */
+async function runParty(code) {
+  canvas.hidden = true;
+  const panel = showPanel(code === 'new' ? 'Creating a party…' : `Joining party ${code.toUpperCase()}…`);
+  let room;
+  try {
+    room = await connectParty(code, loadProfile());
+  } catch (err) {
+    panel.remove();
+    console.warn('[bonkers] party connection failed', err);
+    const why = /full/i.test(String(err?.message)) ? 'That party is full.' : code === 'new' ? "Couldn't reach the party server." : `Couldn't join party ${code.toUpperCase()}: it may have ended, or the server is unreachable.`;
+    showPanel(why, true);
+    return;
+  }
+  panel.remove();
+  history.replaceState(null, '', `?party=${room.roomId}`);
+  let lobby = null;
+  let inRace = false;
+  let leaving = false;
+  const leave = async () => {
+    leaving = true;
+    forgetParty(room.roomId);
+    try {
+      await room.leave();
+    } catch {
+      // gone anyway
+    }
+    goToMenu();
+  };
+  room.onLeave(() => {
+    if (leaving) return;
+    lobby?.destroy();
+    showPanel('Disconnected from the party.', true);
+  });
+  const follow = () => {
+    const s = room.state;
+    const me = s.players?.get(room.sessionId);
+    if (inRace || !me?.racing) return;
+    if (s.phase === 'countdown') {
+      inRace = true;
+      lobby?.destroy();
+      lobby = null;
+      canvas.hidden = false;
+      runGame(null, { room, onLeave: leave });
+    } else if (s.phase === 'race') {
+      room.send('forfeit'); // back mid-race without our game (page reloaded): out of this one
+    }
+  };
+  lobby = new Lobby(uiRoot, room, { onLeave: leave });
+  room.onStateChange(follow);
+  follow();
+}
+
+/**
+ * @param {object|null} replay  a recording to watch instead of playing
+ * @param {{room: object, onLeave: () => void}|null} party  a party race (party/race.js)
+ */
+function runGame(replay = null, party = null) {
   const profile = loadProfile();
   const input = new InputManager();
   input.addSource(new KeyboardSource());
@@ -91,6 +169,12 @@ function runGame(replay = null) {
 
   const makeMode = () => {
     if (replay) return modeFor(replay, { worker: true });
+    if (party) {
+      // The race: everyone on the room's mode and seed; the stage clock runs from the start.
+      const { mode: m, seed } = party.room.state;
+      if (m === 'infinite') return new InfiniteMode(seed, { party: true });
+      return new StageMode(seed, { daily: m === 'daily', raceClock: true });
+    }
     if (params.get('level') === 'test') return new TestMode();
     if (params.has('infinite')) return new InfiniteMode(params.get('seed'));
     if (params.has('daily')) return new StageMode(dailySeed(), { daily: true });
@@ -107,8 +191,10 @@ function runGame(replay = null) {
   const renderer = new Renderer(canvas);
   const modeTitle =
     mode.name === 'test' ? 'test level' : mode.name === 'infinite' ? `infinite · seed ${mode.seed}` : mode.daily ? mode.label : `stage · seed ${mode.seed}`;
-  const title = replay ? `replay · ${modeTitle}` : modeTitle;
-  const hud = new Hud(uiRoot, { title, onMenu: goToMenu });
+  const title = replay ? `replay · ${modeTitle}` : party ? `party ${party.room.roomId} · ${party.room.state.mode}` : modeTitle;
+  let race = null;
+  const hud = new Hud(uiRoot, { title, onMenu: () => (race ? race.keydown({ code: 'Escape' }, game) : goToMenu()) });
+  if (party) hud.setPartyMode();
   document.title = `Bonkers · ${title}`;
   if (game.level.report) console.info('[bonkers] stage generated', game.level.report);
   const audio = new AudioManager();
@@ -118,7 +204,8 @@ function runGame(replay = null) {
   // --- Run recording / replay ------------------------------------------------
   // Live: every attempt is recorded; at its end (goal / run over) it can be
   // watched or shared, and a ranked result goes to the leaderboard.
-  const runKind = mode.name === 'infinite' ? 'infinite' : mode.daily ? 'daily' : mode.name;
+  // (Party runs are recorded too, but never ranked: boardFor('party') is null.)
+  const runKind = party ? 'party' : mode.name === 'infinite' ? 'infinite' : mode.daily ? 'daily' : mode.name;
   const newRecorder = () => new RunRecorder({ mode: runKind, seed: mode.seed ?? '', name: profile.name, color: profile.color });
   let recorder = replay ? null : newRecorder();
   let lastRun = null; // recording of the attempt that just ended
@@ -171,7 +258,7 @@ function runGame(replay = null) {
   // --- Pause (Esc) --------------------------------------------------------------
   let paused = false;
   const setPaused = (on) => {
-    paused = on && !replay;
+    paused = on && !replay && !party; // a race never pauses
     hud.setPaused(paused);
     if (paused) input.releaseAll();
   };
@@ -202,12 +289,14 @@ function runGame(replay = null) {
   });
   hud.onTuneClick = () => tuning.toggle();
   // Perk picks are part of the recording (replays make them from it instead).
-  const perks = new PerkPopup(uiRoot, (i) => {
+  const pickPerk = (i) => {
     if (replay || !game.mode.pendingPerk?.[i]) return;
     recorder?.perkChosen(game, i);
     game.mode.choosePerk(game, i);
     sfx.play('perk');
-  });
+  };
+  const perks = new PerkPopup(uiRoot, pickPerk);
+  if (party) race = new PartyRace(party.room, uiRoot, { onLeave: party.onLeave, onAutoPick: pickPerk });
   // Debug perk menu (P): any modifier, any stacks; pauses the game while open.
   const perkMenu = new PerkMenu(uiRoot, {
     getGame: () => game,
@@ -223,6 +312,11 @@ function runGame(replay = null) {
   // Non-gameplay keys: menu, tuning panel, new seed, map view, path overlay, flight.
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.target?.tagName === 'INPUT') return;
+    if (race) {
+      // A race: chat, spectating, the party menu; no debug tools, no new seed.
+      if (race.keydown(e, game)) return;
+      if (['KeyP', 'KeyF', 'Backquote', 'KeyN'].includes(e.code)) return;
+    }
     if (e.code === 'Escape' && perkMenu.open) {
       perkMenu.close();
     } else if (e.code === 'Escape' && (replay || game.mode.goalReached || game.mode.over)) {
@@ -320,7 +414,8 @@ function runGame(replay = null) {
     const frameDt = Math.min(0.25, Math.max(0, (now - last) / 1000));
     last = now;
     const step = C.world.FIXED_TIMESTEP;
-    accumulator += frameDt;
+    // A party race: nothing moves before the start; slow motion while picking a perk.
+    accumulator += race ? (race.started ? frameDt * race.timeScale(game) : 0) : frameDt;
 
     // Perk popup, perk menu or pause: the game is paused (no physics steps).
     if (replay) accumulator += frameDt * (replaySpeed - 1); // watching faster
@@ -336,6 +431,7 @@ function runGame(replay = null) {
         game.tick(f, new Set());
       } else {
         const { frame: inputFrame, meta } = input.sample();
+        if (race && meta.has('restart') && !race.allowRestart(game)) meta.delete('restart');
         if (forceRestart) {
           meta.add('restart');
           forceRestart = false;
@@ -358,7 +454,8 @@ function runGame(replay = null) {
     // Infinite: generate upcoming chunks in small slices (no hitches).
     game.mode.background?.();
 
-    renderer.render(game, accumulator / step, frameDt);
+    race?.frame(game, frameDt);
+    renderer.render(game, accumulator / step, frameDt, race ? { ghosts: race.ghostList(), follow: race.followTarget() } : {});
     hud.update(game, frameDt);
     perks.update(replay ? null : (game.mode.pendingPerk ?? null), game.mode.nextPerkDepth ?? 0);
     if (replay) {
@@ -373,7 +470,7 @@ function runGame(replay = null) {
       hud.setReplay(`${who} · ${status}`, replaySpeed);
     } else {
       hud.setReplay(null);
-      hud.setRunActions(!!lastRun && lastRunAttempt === game.attempt && (game.mode.goalReached || game.mode.over));
+      hud.setRunActions(!race && !!lastRun && lastRunAttempt === game.attempt && (game.mode.goalReached || game.mode.over));
     }
     // Ability buttons appear on touch screens once owned.
     const st = game.player.stats;

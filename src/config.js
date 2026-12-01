@@ -400,6 +400,18 @@ export const CONFIG = {
     CHAT_ENABLED_DEFAULT: true,
     CHAT_MAX_LENGTH: 120,
     CHAT_RATE_LIMIT: 1, // messages per second
+    // (added) Where the party server runs. Empty = ws://<this page's host>:PARTY_SERVER_PORT
+    // when the page is served locally; set it to your deployed server (e.g.
+    // 'wss://bonkers-party.onrender.com') when hosting the game.
+    PARTY_SERVER_URL: '',
+    PARTY_SERVER_PORT: 2567,
+    PARTY_GHOST_ALPHA: 0.45, // (added) other players' balls: opacity
+    // (added) Words the server masks in chat (lowercase; matched as whole words).
+    CHAT_FILTER_WORDS: ['fuck', 'shit', 'bitch', 'cunt', 'asshole', 'dick', 'bastard', 'slut', 'whore', 'fag', 'retard', 'nigger', 'nigga'],
+    // (added) Server-side sanity limits for position updates (no anti-cheat yet).
+    PARTY_MAX_POS_RATE: 20, // updates per second accepted from one player
+    PARTY_MAX_SPEED: 400, // units/second; faster = implausible
+    PARTY_MAX_JUMP: 40, // units a ball may move between two updates beyond its speed (respawns excepted)
   },
 
   // ===================================================================

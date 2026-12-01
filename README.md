@@ -5,7 +5,7 @@ around like a cylinder, rolling, jumping and dropping from platform to platform.
 Physics by [Planck.js](https://github.com/piqnt/planck.js) (a Box2D port), at a
 fixed timestep so runs are deterministic.
 
-**Status: Milestone 7.** Ball physics, movement, variable jump, air control and
+**Status: Milestone 8 (all milestones done).** Ball physics, movement, variable jump, air control and
 horizontal wrap-around with keyboard and touch input (Milestone 1);
 impact-based death, the death effect, full restart and the fall-danger warning
 (Milestone 2); and the seeded stage generator: paths that branch, cross, merge
@@ -20,7 +20,9 @@ perk popups that add modifiers to the ball (Milestone 5); and items
 Infinite mode, and guaranteed assist offers (Milestone 6); and run recording
 (seed + inputs + perk choices) with exact replays, shareable replay links,
 local best runs behind a leaderboard interface, a pause menu, sound effects
-and landing feedback (Milestone 7).
+and landing feedback (Milestone 7); and parties: rooms by code or link,
+a lobby with ready-up, ghost racing on the same seed, an Infinite party mode,
+results and rematch, chat with mute, and reconnects (Milestone 8).
 
 ## Run locally
 
@@ -78,6 +80,9 @@ prints generation reports (platforms, paths, branches, merges, shortcuts, time).
 | Restart (Infinite: new run, same seed) | R | — |
 | Pause (resume / restart / main menu) | Esc | ☰ button (main menu) |
 | Watching a replay: speed ×1 / ×2 / ×4, watch again | 1 / 2 / 4, R | buttons |
+| Party race: chat (Enter sends, Esc closes) | Enter / T | — |
+| Party race: party menu (leave; host: end the race) | Esc | ☰ button |
+| Party race: whom to watch after your run | ← / → | — |
 | New random seed (Stage or Infinite) | N | (main menu) |
 | Map view (zoomed out; scroll or drag to look around, Shift+scroll sideways) | M | — |
 | Generator overlay (paths, trajectories) | G | — |
@@ -122,8 +127,38 @@ ES modules in `vendor/` (refresh them with `npm run vendor` after upgrading).
 2. Create a new project, Kind = *HTML*, upload the zip, tick *This file will be
    played in the browser*.
 
-(Milestone 8's party server needs a separate host such as Render or Fly.io;
-that will be documented then.)
+## Party server
+
+Parties need a small server (Colyseus, `server/`). The game page itself stays
+static; only the party rooms run there.
+
+**Locally:** in a second terminal, next to `npm start`:
+
+```powershell
+npm run server
+```
+
+It listens on port 2567 (`party.PARTY_SERVER_PORT`, or the `PORT` environment
+variable). A page served from your machine finds it automatically
+(`ws://<page host>:2567`), so friends on the same network can join with your
+computer's address, e.g. `http://192.168.1.20:5173/?party=ABCD`.
+
+**Online** (both deploy the repo as is; the server needs Node 22+; check each
+host's current free-tier terms, they change):
+
+- **Render** (render.com): New → *Web Service* → connect the GitHub repo.
+  Build command `npm install`, start command `npm run server`, instance type
+  *Free*. Render sets `PORT` itself. Free services go to sleep when idle, so
+  the first party after a quiet spell waits a little while it wakes up.
+- **Fly.io**: install `flyctl`, run `fly launch` in the repo (Node app; start
+  command `npm run server`, internal port 2567), then `fly deploy`. The
+  smallest shared machine is plenty; let it stop when idle to keep the cost at
+  or near zero.
+
+Then point the game at it: in `src/config.js` set
+`party.PARTY_SERVER_URL` to `'wss://<your-app>.onrender.com'` (or
+`'wss://<your-app>.fly.dev'`) and re-publish the static game (GitHub Pages /
+itch.io). Pages served over https need the `wss://` address.
 
 ## Project layout
 
@@ -160,10 +195,12 @@ src/
   audio/audio.js          Web Audio: speed whoosh
   ui/                     main menu, HUD (timer/depth, best, deaths, depth bar, modifiers, debug readout), perk popup, live tuning panel
   core/storage.js         local saves: profile (name, color), settings, best times, best depth
-tests/                    node:test checks of movement, death, the generator, Infinite mode, items, assist gaps and recordings
+  party/                  party client: connection (net.js), lobby, chat, the race (ghosts, placements, results)
+server/                   party server (Colyseus): index.mjs starts it, partyRoom.mjs is the room
+tests/                    node:test checks of movement, death, the generator, Infinite mode, items, assist gaps, recordings and parties
 tools/                    dev server, vendor script, generation report
 vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree, robust-predicates),
-                          poly-decomp 0.3.0; MIT / Unlicense, licenses in vendor/
+                          poly-decomp 0.3.0, Colyseus browser SDK 0.18; MIT / Unlicense, licenses in vendor/
 ```
 
 ## Design notes (Milestone 1)
@@ -284,6 +321,50 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
   now runs only up to `EXACT_DECOMP_MAX_REFLEX` corners, and plain
   triangulation covers the rest.
 
+## Design notes (Milestone 8)
+
+- **Rooms:** a party is one Colyseus room whose id is its code
+  (`PARTY_CODE_LENGTH` letters/digits without look-alikes). Joined only by code
+  or link (`?party=CODE`); no public list. Up to `PARTY_MAX_PLAYERS`. Names and
+  colors come from the main menu; duplicate colors are fine.
+- **Lobby:** player list (host 👑, ready, reconnecting), the host picks the mode
+  (Stage / Daily / Infinite) and seed (changing them un-readies everyone),
+  everyone readies up, the host starts: a `PARTY_COUNTDOWN` countdown, during
+  which each client already builds its stage. Players who arrive during a race
+  wait in the lobby for the next one.
+- **Race:** every client runs its own physics on the same seed; there are no
+  collisions between players. Each sends its ball
+  `PARTY_NETWORK_TICK_RATE` times a second; the others draw it as a
+  semi-transparent ghost with a name tag, `PARTY_INTERPOLATION_DELAY` in the
+  past, interpolated the short way across the wrap. Live placements on the
+  right.
+- **Stage / Daily:** the clock runs from the start for everyone; deaths and R
+  restart as usual (the clock keeps going). First to the goal wins; the race
+  ends when everyone still connected has finished, or when the host ends it.
+- **Infinite:** perk popups don't pause: the game runs at
+  `PARTY_PERK_SLOWMO_SCALE` speed for `PARTY_PERK_CHOICE_TIME` seconds, then
+  the first card is taken. Perk cards are now seeded per popup, so everyone
+  is offered the same cards at the same depth whatever they picked before
+  (run recordings went to version 2 for this). A run ends on death (a
+  Checkpoint still respawns); then you watch the others (←/→). Deepest wins
+  when every run is over.
+- **Results** with times/depths and places; the host's **Rematch** brings
+  everyone back to the lobby (the page reloads and takes the same seat).
+- **Chat:** party-only; the server masks words in `CHAT_FILTER_WORDS` (whole
+  words), caps `CHAT_MAX_LENGTH` and allows `CHAT_RATE_LIMIT` messages a
+  second. Mute a player with 🔈 in the lobby (remembered on this device).
+  The "Party chat" setting (`CHAT_ENABLED_DEFAULT`) turns it off.
+- **Disconnects:** a dropped player keeps their seat for
+  `PARTY_RECONNECT_GRACE` seconds (the SDK reconnects by itself; a reloaded
+  page rejoins with the token kept in the tab's sessionStorage). Reloading
+  mid-race drops you out of that race. If the host leaves, the next player
+  (join order) becomes host.
+- **Server checks:** room membership (Colyseus), position rate
+  (`PARTY_MAX_POS_RATE`), plausible positions (`PARTY_MAX_SPEED`,
+  `PARTY_MAX_JUMP`, respawns excepted), finish times no shorter than the race
+  has run, chat limits. Full anti-cheat would replay run recordings server-side
+  (`verifyRun`, Milestone 7).
+
 ## Design notes (Milestone 7)
 
 - **Attempts start fresh.** A full restart (R, or death in Stage mode, or a
@@ -401,17 +482,13 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
 - **Stage length:** a route has ~75–80 transitions, likely over a minute;
   `CHUNK_COUNT` is the knob.
 
-## Config values not used yet
+## Config values
 
 All values from the spec's config list exist in `config.js`. Used so far:
 `world.*`, `ball.*`, `movement.*`, `jump.*`, `death.*`, `paths.*`,
 `shortcuts.*`, `difficulty.*`, `platforms.*`, `generation.*`, `audio.*`,
 `camera.*`, `ui.*`, `render.*`, `debug.*`, `player.*`, `modifiers.*`,
-`perks.*`, `items.*` and `infinite.*`.
-
-| Not used yet | Milestone |
-| --- | --- |
-| `party.*` | 8 |
+`perks.*`, `items.*`, `infinite.*` and `party.*`: every value is used.
 
 `items.ROPE_LENGTH` (10) is kept from the spec as documentation: the game reads
 `ROPE_LENGTH_BY_LEVEL`, whose first entry is the base length.

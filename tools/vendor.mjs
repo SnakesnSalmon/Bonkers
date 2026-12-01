@@ -45,4 +45,9 @@ await writeFile(
 );
 await copyFile(nm('poly-decomp/LICENSE'), vendor('licenses/poly-decomp.txt'));
 
-console.log('Vendored planck, polygon-clipping (+splaytree, robust-predicates), poly-decomp into vendor/');
+// Colyseus browser SDK (parties): a UMD bundle that defines globalThis.Colyseus
+// when loaded with a <script> tag (src/party/net.js loads it on demand).
+await copyFile(nm('@colyseus/sdk/dist/colyseus.js'), vendor('colyseus.js'));
+await copyFile(nm('@colyseus/sdk/LICENSE'), vendor('licenses/colyseus-sdk.txt'));
+
+console.log('Vendored planck, polygon-clipping (+splaytree, robust-predicates), poly-decomp, colyseus SDK into vendor/');

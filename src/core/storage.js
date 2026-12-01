@@ -78,6 +78,7 @@ export const SETTINGS = [
   ['audio', 'AUDIO_ENABLED'],
   ['audio', 'MASTER_VOLUME'],
   ['ui', 'TOUCH_CONTROLS'],
+  ['party', 'CHAT_ENABLED_DEFAULT'],
   ['debug', 'DEBUG_HUD'],
 ];
 

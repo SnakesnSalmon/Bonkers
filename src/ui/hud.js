@@ -126,6 +126,14 @@ export class Hud {
     this.shown = {};
   }
 
+  /** Party race: no debug buttons, and the end-of-run hints don't apply (the race screen says what's next). */
+  setPartyMode() {
+    this.root.classList.add('party');
+    for (const sel of ['.hud-perks', '.hud-tune']) this.root.querySelector(sel).hidden = true;
+    for (const el of this.root.querySelectorAll('.hud-goal small, .hud-over small')) el.hidden = true;
+    this.root.querySelector('.hud-hint').textContent = 'A/D move · Space jump · E item · R restart (stage) · Enter chat · Esc party menu · M map';
+  }
+
   /** Results-screen buttons (watch / copy the replay of the attempt that just ended). */
   setRunActions(visible) {
     if (this.runEl.hidden === !visible) return;

@@ -56,7 +56,12 @@ export class Renderer {
    * @param {number} alpha  interpolation factor between the last two physics ticks
    * @param {number} frameDt real seconds since the previous frame
    */
-  render(game, alpha, frameDt) {
+  /**
+   * @param {{ghosts?: {x:number, y:number, a:number, color:string, name:string, dead:boolean}[],
+   *          follow?: {x:number, y:number}|null}} [extras]  party: other players' ghosts, and
+   *          whom the camera follows while spectating
+   */
+  render(game, alpha, frameDt, extras = {}) {
     const { ctx, camera } = this;
     const player = game.player;
     const W = C.world.STAGE_WIDTH;
@@ -67,7 +72,9 @@ export class Renderer {
     const by = player.prevY + (p.y - player.prevY) * alpha;
     const ba = player.prevAngle + (player.angle - player.prevAngle) * alpha;
 
-    if (player.respawnId !== this.lastRespawnId) {
+    if (extras.follow) {
+      camera.update(extras.follow.x, extras.follow.y, 0, frameDt); // spectating someone
+    } else if (player.respawnId !== this.lastRespawnId) {
       camera.snap(bx, by);
       this.lastRespawnId = player.respawnId;
     } else {
@@ -132,6 +139,7 @@ export class Renderer {
     // canvas (a separate full-screen layer cost more to composite than the lines).
     if (C.debug.DEBUG_SHOW_PATHS && game.level.debug) this.drawPathDebug(ctx, game.level.debug, view, W);
     this.drawDust(frameDt, view, W);
+    if (extras.ghosts?.length) this.drawGhosts(extras.ghosts, view, W);
     const ballColor = col(game.ballColor ?? C.player.BALL_COLOR_OPTIONS[0]);
     if (player.dead && player.deathInfo) {
       if (this.shatterFor !== game.deaths) {
@@ -149,6 +157,7 @@ export class Renderer {
     // Screen space: labels (upright) and the death flash.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawLabels(game.level.labels, view, W);
+    for (const g of extras.ghosts ?? []) if (!g.dead) this.drawLabels([{ x: g.x, y: g.y + 1.9, text: g.name }], view, W, g.color);
     if (cp) this.drawLabels([{ x: cp.x, y: cp.y + 3.2, text: `${player.item.charges} respawn${player.item.charges === 1 ? '' : 's'}` }], view, W, C.items.CHECKPOINT_COLOR);
     if (this.sense && !player.dead) this.drawSenseLabel(this.sense);
     if (player.dead) drawDeathFlash(ctx, deathT, this.width, this.height);
@@ -541,6 +550,20 @@ export class Renderer {
       ctx.arc(ax + k * W, ay, 0.18, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  /** Party: the other players, semi-transparent (no collisions), at every wrapped copy in view. */
+  drawGhosts(ghosts, view, W) {
+    const { ctx } = this;
+    const r = C.ball.BALL_RADIUS;
+    ctx.globalAlpha = C.party.PARTY_GHOST_ALPHA;
+    for (const g of ghosts) {
+      if (g.dead || g.y < view.bottom - 2 || g.y > view.top + 2) continue;
+      const kMin = Math.ceil((view.left - r - g.x) / W);
+      const kMax = Math.floor((view.right + r - g.x) / W);
+      for (let k = kMin; k <= kMax; k++) drawBall(ctx, g.x + k * W, g.y, r, g.a, this.col(g.color));
+    }
+    ctx.globalAlpha = 1;
   }
 
   drawBallCopies(bx, by, angle, player, color, view, W) {

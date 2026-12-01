@@ -24,7 +24,7 @@ import { StageMode } from '../modes/stageMode.js';
 import { InfiniteMode } from '../modes/infiniteMode.js';
 import { TestMode } from '../modes/testMode.js';
 
-export const RUN_VERSION = 1;
+export const RUN_VERSION = 2; // 2: perk cards seeded per popup (Milestone 8)
 
 /** Config sections that change the simulation (presentation/UI ones don't count). */
 const GAMEPLAY_SECTIONS = [
