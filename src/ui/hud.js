@@ -50,6 +50,25 @@ export class Hud {
       <div class="hud-map-hint" hidden>MAP VIEW: scroll or drag to look around (Shift+scroll: sideways) · M to return</div>
       <div class="hud-goal" hidden>GOAL!<div class="hud-goal-time"></div><small>R retry · N new stage · Esc menu</small></div>
       <div class="hud-over" hidden>RUN OVER<div class="hud-over-depth"></div><small>R new run (same seed) · N new seed · Esc menu</small></div>
+      <div class="hud-run" hidden>
+        <button type="button" data-run="watch">▶ Watch replay</button>
+        <button type="button" data-run="copy">🔗 Copy replay link</button>
+      </div>
+      <div class="hud-replay" hidden>
+        <span class="hud-replay-text"></span>
+        <span class="hud-replay-buttons">
+          <button type="button" data-rp="1">×1</button><button type="button" data-rp="2">×2</button><button type="button" data-rp="4">×4</button>
+          <button type="button" data-rp="restart" title="Watch again (R)">⟲</button>
+          <button type="button" data-rp="play">Play this seed</button>
+        </span>
+      </div>
+      <div class="hud-paused" hidden>
+        <div class="hud-paused-title">PAUSED</div>
+        <button type="button" data-pause="resume">Resume <small>Esc</small></button>
+        <button type="button" data-pause="restart">Restart <small>R</small></button>
+        <button type="button" data-pause="menu">Main menu</button>
+      </div>
+      <div class="hud-toast" hidden></div>
       <div class="hud-hint">A/D move · Space jump (hold = higher) · E item · R restart · Esc menu · M map · G paths · F fly · P perks · \` tuning</div>
     `;
     parent.appendChild(this.root);
@@ -78,11 +97,60 @@ export class Hud {
     $('.hud-perks').hidden = !C.debug.DEBUG_PERK_MENU;
     this.onTuneClick = null;
     this.onPerksClick = null;
+    // Results-screen buttons, the replay banner and the pause overlay report
+    // their button through these callbacks (set by main.js).
+    this.runEl = $('.hud-run');
+    this.replayEl = $('.hud-replay');
+    this.replayTextEl = $('.hud-replay-text');
+    this.pausedEl = $('.hud-paused');
+    this.toastEl = $('.hud-toast');
+    this.onRunAction = null;
+    this.onReplayAction = null;
+    this.onPauseAction = null;
+    this.runEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-run]');
+      if (b) this.onRunAction?.(b.dataset.run);
+    });
+    this.replayEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-rp]');
+      if (b) this.onReplayAction?.(b.dataset.rp);
+    });
+    this.pausedEl.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pause]');
+      if (b) this.onPauseAction?.(b.dataset.pause);
+    });
     this.timer = 0;
     this.fpsFrames = 0;
     this.fpsTime = 0;
     this.fps = 0;
     this.shown = {};
+  }
+
+  /** Results-screen buttons (watch / copy the replay of the attempt that just ended). */
+  setRunActions(visible) {
+    if (this.runEl.hidden === !visible) return;
+    this.runEl.hidden = !visible;
+  }
+
+  /** Replay viewer banner: text, and which speed is active (or null to hide). */
+  setReplay(text, speed) {
+    this.replayEl.hidden = text === null;
+    if (text === null) return;
+    this.set(this.replayTextEl, 'replay', text);
+    for (const b of this.replayEl.querySelectorAll('[data-rp]')) b.classList.toggle('active', b.dataset.rp === String(speed));
+  }
+
+  setPaused(paused) {
+    if (this.pausedEl.hidden === !paused) return;
+    this.pausedEl.hidden = !paused;
+  }
+
+  /** A short message at the bottom of the screen. */
+  toast(text, seconds = 2.2) {
+    this.toastEl.textContent = text;
+    this.toastEl.hidden = false;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => (this.toastEl.hidden = true), seconds * 1000);
   }
 
   /** Show/hide the map-view hint. */

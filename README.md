@@ -5,7 +5,7 @@ around like a cylinder, rolling, jumping and dropping from platform to platform.
 Physics by [Planck.js](https://github.com/piqnt/planck.js) (a Box2D port), at a
 fixed timestep so runs are deterministic.
 
-**Status: Milestone 6.** Ball physics, movement, variable jump, air control and
+**Status: Milestone 7.** Ball physics, movement, variable jump, air control and
 horizontal wrap-around with keyboard and touch input (Milestone 1);
 impact-based death, the death effect, full restart and the fall-danger warning
 (Milestone 2); and the seeded stage generator: paths that branch, cross, merge
@@ -17,7 +17,10 @@ the daily seed (Milestone 4); and Infinite mode: an endless descent streamed
 chunk by chunk with a difficulty ramp, depth score and local best depth, and
 perk popups that add modifiers to the ball (Milestone 5); and items
 (Checkpoint, Placeable Platform, Rope) with upgrades, assist gaps deep in
-Infinite mode, and guaranteed assist offers (Milestone 6).
+Infinite mode, and guaranteed assist offers (Milestone 6); and run recording
+(seed + inputs + perk choices) with exact replays, shareable replay links,
+local best runs behind a leaderboard interface, a pause menu, sound effects
+and landing feedback (Milestone 7).
 
 ## Run locally
 
@@ -42,6 +45,7 @@ seed, Daily, Infinite, Settings). Each game is a URL, so you can also link strai
   text or number).
 - `http://localhost:5173/?daily=1`: today's daily stage (seed from the UTC date).
 - `http://localhost:5173/?infinite=1&seed=hello`: an Infinite run on that seed.
+- `http://localhost:5173/?run=r1....`: watch a recorded run (the links the game makes).
 - `http://localhost:5173/?level=test`: the hand-made test level. It is laid
   out for a 60-wide stage, so it uses `debug.TEST_LEVEL_STAGE_WIDTH` instead of
   `world.STAGE_WIDTH` (240).
@@ -72,7 +76,8 @@ prints generation reports (platforms, paths, branches, merges, shortcuts, time).
 | Move | A/D or ←/→ | ◀ ▶ |
 | Jump (hold = higher) | Space / W / ↑ | JUMP |
 | Restart (Infinite: new run, same seed) | R | — |
-| Back to the main menu | Esc | ☰ button |
+| Pause (resume / restart / main menu) | Esc | ☰ button (main menu) |
+| Watching a replay: speed ×1 / ×2 / ×4, watch again | 1 / 2 / 4, R | buttons |
 | New random seed (Stage or Infinite) | N | (main menu) |
 | Map view (zoomed out; scroll or drag to look around, Shift+scroll sideways) | M | — |
 | Generator overlay (paths, trajectories) | G | — |
@@ -134,6 +139,9 @@ src/
   player/player.js        ball body, movement, jump, ground detection, wrap, impact/death rule
   modifiers/               modifier definitions (data), stat computation, perk rolls (+ guaranteed assist offer)
   items/                  item definitions (data) and using them (checkpoint, placed platforms, rope aim)
+  replay/runs.js          run recording, exact replay, verification, share codes (no DOM: runs in Node too)
+  online/leaderboard.js   leaderboard interface; local board now, online later
+  audio/sfx.js            synthesized sound effects; ui/events.js turns game state into presentation events
   input/                  InputFrame per tick; keyboard + multi-touch sources
   level/level.js          builds platform bodies + wrap ghost bodies
   level/testLevel.js      hand-made test level (?level=test)
@@ -152,7 +160,7 @@ src/
   audio/audio.js          Web Audio: speed whoosh
   ui/                     main menu, HUD (timer/depth, best, deaths, depth bar, modifiers, debug readout), perk popup, live tuning panel
   core/storage.js         local saves: profile (name, color), settings, best times, best depth
-tests/                    node:test checks of movement, death, the generator, Infinite mode, items and assist gaps
+tests/                    node:test checks of movement, death, the generator, Infinite mode, items, assist gaps and recordings
 tools/                    dev server, vendor script, generation report
 vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree, robust-predicates),
                           poly-decomp 0.3.0; MIT / Unlicense, licenses in vendor/
@@ -275,6 +283,39 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
   exponential time in an outline's concave corners; one shape took 77 s. It
   now runs only up to `EXACT_DECOMP_MAX_REFLEX` corners, and plain
   triangulation covers the rest.
+
+## Design notes (Milestone 7)
+
+- **Attempts start fresh.** A full restart (R, or death in Stage mode, or a
+  new Infinite run) rebuilds the physics world (`Game.resetWorld`), so an
+  attempt plays exactly like a brand-new game. That makes an attempt
+  replayable from its own inputs alone.
+- **Run recording** (`replay/runs.js`): per attempt, the seed and mode, the
+  input of every tick (six buttons, run-length encoded), the perk picks (tick
+  and card) and the result (time or depth), plus name, color, date, a hash of
+  the gameplay config (presentation settings don't count) and whether debug
+  flight or the debug perk menu was used. A 1-minute stage is a few hundred
+  bytes. Share codes are the deflated JSON in base64url ("r1." prefix).
+- **Replays are exact:** `replayRun` plays a recording in a new headless Game
+  (in-thread generation for Infinite) and `verifyRun` checks the claimed
+  time/depth, bit for bit; the tests check this, including after restarts,
+  deaths and perk picks. Tuned values make a different game: such runs say
+  so and aren't ranked.
+- **In the game:** after the goal or a run's end, **Watch replay** and **Copy
+  replay link** (`?run=<code>`). The viewer plays the run with the recorded
+  inputs at ×1/×2/×4, makes the recorded perk picks itself, and at the end
+  says whether it reproduced the result ✓.
+- **Leaderboards** (`online/leaderboard.js`): the game submits ranked runs
+  (not debug, not tuned) through a small interface: boards `daily:<seed>`,
+  `stage:<seed>` and `infinite`, entries with the run's share code. Only a
+  local board exists now (this device's best 5 per board, used by the menu's
+  "Watch your best" buttons). An online board would accept a run only after
+  replaying it with `verifyRun` on the server (the module has no DOM).
+- **Polish:** Esc pauses (resume / restart / main menu), and leaving the tab
+  or window pauses too. Synthesized sound effects (`SFX_VOLUME`): jump,
+  landing (louder the harder), death, goal, perk pick, items, abilities. Hard
+  landings kick up dust and shake the camera (`LANDING_DUST_MIN`,
+  `CAMERA_SHAKE_*`). All presentation: recordings are unaffected.
 
 ## Design notes (Milestone 6)
 

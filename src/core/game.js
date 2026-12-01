@@ -14,6 +14,11 @@
  *   7. mode rules
  *
  * The death delay is counted in ticks, so it is part of the deterministic run.
+ *
+ * Attempts (run recording, Milestone 7): a full restart rebuilds the physics
+ * world (resetWorld), so every attempt starts from exactly the state of a
+ * brand-new Game. An attempt's inputs (from attemptStartTick on) therefore
+ * replay identically in a new Game: see replay/runs.js.
  */
 import { CONFIG as C } from '../config.js';
 import { createPhysicsWorld, stepPhysics } from '../physics/world.js';
@@ -38,6 +43,10 @@ export class Game {
     this.ballColor = C.player.BALL_COLOR_OPTIONS[0];
     /** Platforms made with the Placeable Platform item: [{platform, expireTick}] */
     this.placed = [];
+    /** Attempt counter and the tick the current attempt started on. */
+    this.attempt = 0;
+    this.attemptStartTick = 0;
+    this.stepped = false; // inside tick(): past this tick's physics step
     mode.setup(this);
   }
 
@@ -45,7 +54,35 @@ export class Game {
     if (this.level) this.level.destroy();
     this.player?.detachRope?.();
     this.placed = [];
+    this.levelDef = def;
     this.level = new Level(this.world, def);
+  }
+
+  /**
+   * A fresh start for a full restart: a new physics world with the level
+   * (`def`, or the current one), a new ball at its spawn (keeping its
+   * modifiers and item; placements are gone). Nothing carries over from the
+   * old world (contacts, solver caches), so the attempt plays exactly like a
+   * new Game. If called after this tick's physics step (a death restart), the
+   * attempt starts with the next tick.
+   */
+  resetWorld(def = this.levelDef) {
+    const old = this.player;
+    this.world = createPhysicsWorld();
+    this.level = null;
+    this.player = null;
+    this.placed = [];
+    this.loadLevel(def);
+    this.player = new Player(this.world, this.level.spawn);
+    if (old) {
+      this.player.modifiers = old.modifiers;
+      this.player.item = old.item;
+      if (old.item) old.item.checkpoint = null;
+      this.player.respawnId = old.respawnId + 1; // the camera snaps to the new ball
+    }
+    this.deathTimer = 0;
+    this.attempt++;
+    this.attemptStartTick = this.tickCount + (this.stepped ? 1 : 0);
   }
 
   spawnPlayer() {
@@ -64,9 +101,11 @@ export class Game {
    * @param {Set<string>} [meta] one-shot actions such as 'restart'
    */
   tick(frame, meta) {
+    this.stepped = false;
     if (meta?.has('restart')) this.mode.restart(this);
     const dt = C.world.FIXED_TIMESTEP;
     const player = this.player;
+    const attempt = this.attempt;
     this.level.update(dt);
 
     if (!player.dead) {
@@ -74,12 +113,20 @@ export class Game {
       player.preStep(frame, dt);
     }
     stepPhysics(this.world, dt);
+    this.stepped = true;
     if (!player.dead) {
       player.postStep(dt);
       if (player.pendingDeath) this.killPlayer();
     } else {
       this.deathTimer -= dt;
       if (this.deathTimer <= 0) this.mode.afterDeath(this);
+    }
+    this.stepped = false;
+    // The world was rebuilt after this tick's step (death restart): the new
+    // attempt starts clean with the next tick.
+    if (this.attempt !== attempt && this.attemptStartTick > this.tickCount) {
+      this.tickCount++;
+      return;
     }
 
     this.mode.tick(this, frame);

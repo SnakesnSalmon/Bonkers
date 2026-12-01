@@ -91,9 +91,9 @@ function launchBall(game, L, speed, jump, jumpV) {
  * @returns {{ok:boolean, reason?:string}}
  */
 export function replayTransition(game, plan, from, to, assist = null) {
+  game.mode.restart(game); // (may build a new world and ball: take the player after it)
   const pl = game.player;
   const b = pl.body;
-  game.mode.restart(game);
   for (const p of game.placed.slice()) removePlaced(game, p.platform);
   // The assist (or none).
   pl.modifiers = assist && MODIFIER_BY_ID[assist.id] ? [{ def: MODIFIER_BY_ID[assist.id], stacks: 1 }] : [];

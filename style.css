@@ -906,3 +906,131 @@ body.touch-ui .hud-hint {
   justify-content: flex-start;
   padding: 6px 0 0;
 }
+
+/* ------------------------------------------- Replays & pause (Milestone 7) */
+.hud-run {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+.hud-run[hidden],
+.hud-replay[hidden],
+.hud-paused[hidden],
+.hud-toast[hidden] {
+  display: none;
+}
+.hud-run button,
+.hud-replay button,
+.hud-paused button {
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(16, 19, 40, 0.85);
+  color: #e6e9ff;
+  font: 600 14px system-ui, sans-serif;
+  cursor: pointer;
+}
+.hud-run button:hover,
+.hud-replay button:hover,
+.hud-paused button:hover {
+  background: rgba(60, 68, 120, 0.9);
+}
+.hud-replay {
+  position: absolute;
+  left: 50%;
+  bottom: calc(40px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 12px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 106, 213, 0.45);
+  font: 600 13px system-ui, sans-serif;
+  pointer-events: auto;
+}
+.hud-replay-text::before {
+  content: '● REPLAY ';
+  color: #ff6bd5;
+  font-weight: 800;
+}
+.hud-replay-buttons {
+  display: flex;
+  gap: 6px;
+}
+.hud-replay button {
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.hud-replay button.active {
+  border-color: #ff6bd5;
+  color: #ff9ce5;
+}
+.hud-paused {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(8, 10, 22, 0.6);
+  pointer-events: auto;
+}
+.hud-paused-title {
+  font: 900 44px/1 system-ui, sans-serif;
+  margin-bottom: 8px;
+  text-shadow: 0 3px 0 #000;
+}
+.hud-paused button {
+  min-width: 200px;
+  font-size: 16px;
+}
+.hud-paused button small {
+  opacity: 0.5;
+  margin-left: 6px;
+}
+.hud-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.7);
+  font: 600 14px system-ui, sans-serif;
+  pointer-events: none !important;
+}
+.menu-replays {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.menu-replays[hidden] {
+  display: none;
+}
+.menu-replays button {
+  width: 100%;
+  padding: 8px 12px;
+  font: 700 14px system-ui, sans-serif;
+  color: #ffd6f4;
+  background: rgba(255, 106, 213, 0.1);
+  border: 1px solid rgba(255, 106, 213, 0.35);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.menu-replays button small {
+  margin-left: 6px;
+  font-weight: 500;
+  opacity: 0.75;
+}

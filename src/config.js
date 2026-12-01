@@ -465,6 +465,9 @@ export const CONFIG = {
     WHOOSH_FLUTTER_RATE_MAX: 11, // Hz, wind flutter at full strength
     WHOOSH_FLUTTER_DEPTH: 0.35, // 0..1, how much the flutter modulates the volume
     WHOOSH_RESPONSE: 0.06, // seconds; smoothing so changes never click
+    // (added) Sound effects (jump, landing, death, goal, perks, items).
+    SFX_ENABLED: true,
+    SFX_VOLUME: 0.6, // 0..1, on top of MASTER_VOLUME
   },
 
   // ===================================================================
@@ -487,6 +490,13 @@ export const CONFIG = {
     GOAL_CHECKER_SIZE: 1.5, // world units
     RARITY_COLORS: { common: '#9aa3c7', rare: '#7c8cff', ultraRare: '#ffc83d' }, // perk card borders
     DANGER_SENSE_COLORS: { safe: '#7dffb0', warn: '#ffc46b', lethal: '#ff5a5a' }, // predicted landing marker
+    // (added) Landing feedback (presentation only). Strength = impact / lethal impact.
+    LANDING_DUST_MIN: 0.3, // landings at least this hard kick up dust
+    LANDING_DUST_COUNT: 12, // dust particles for the hardest landing
+    DUST_COLOR: '#c9cfee',
+    CAMERA_SHAKE_MIN: 0.5, // landings at least this hard shake the camera
+    CAMERA_SHAKE_MAX: 0.5, // world units, for the hardest landing (and a death)
+    CAMERA_SHAKE_TIME: 0.3, // seconds to settle
   },
 
   // ===================================================================

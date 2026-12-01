@@ -9,6 +9,7 @@
  * flips it. Text is drawn in screen space so it stays crisp and upright.
  */
 import { CONFIG as C } from '../config.js';
+import { Rng } from '../core/rng.js';
 import { wrapDelta, wrapX } from '../core/wrap.js';
 import { Camera } from './camera.js';
 import { buildShatter, drawShatter, drawDeathFlash } from './effects.js';
@@ -85,7 +86,14 @@ export class Renderer {
     this.ppu = ppu;
     // View center: the follow camera, or wherever the map view was panned to.
     if (!this.mapView) this.mapPan = null;
-    const eye = this.mapView && this.mapPan ? this.mapPan : camera;
+    let eye = this.mapView && this.mapPan ? this.mapPan : camera;
+    // Camera shake (hard landings, deaths): a decaying wobble.
+    this.shake = Math.max(0, (this.shake ?? 0) - frameDt / Math.max(0.01, C.render.CAMERA_SHAKE_TIME));
+    if (this.shake > 0 && !this.mapView) {
+      const a = this.shake * this.shake * C.render.CAMERA_SHAKE_MAX;
+      this.shakeT = (this.shakeT ?? 0) + frameDt;
+      eye = { x: eye.x + a * Math.sin(this.shakeT * 61), y: eye.y + a * Math.cos(this.shakeT * 47) };
+    }
     this.eye = eye;
     const halfW = this.width / 2 / ppu;
     const halfH = this.height / 2 / ppu;
@@ -120,6 +128,7 @@ export class Renderer {
     // Generator overlay (G): cheap cached shapes, drawn straight onto this
     // canvas (a separate full-screen layer cost more to composite than the lines).
     if (C.debug.DEBUG_SHOW_PATHS && game.level.debug) this.drawPathDebug(ctx, game.level.debug, view, W);
+    this.drawDust(frameDt, view, W);
     const ballColor = col(game.ballColor ?? C.player.BALL_COLOR_OPTIONS[0]);
     if (player.dead && player.deathInfo) {
       if (this.shatterFor !== game.deaths) {
@@ -434,6 +443,51 @@ export class Renderer {
     }
     ctx.stroke();
     ctx.restore();
+  }
+
+  /** A presentation event (ui/events.js): dust and camera shake on hard landings and deaths. */
+  addEvent(ev, radius = C.ball.BALL_RADIUS) {
+    const R = C.render;
+    if (ev.type === 'death') this.shake = 1;
+    if (ev.type !== 'land') return;
+    if (ev.strength >= R.CAMERA_SHAKE_MIN) this.shake = Math.max(this.shake ?? 0, (ev.strength - R.CAMERA_SHAKE_MIN) / (1 - R.CAMERA_SHAKE_MIN));
+    if (ev.strength < R.LANDING_DUST_MIN) return;
+    this.dust ??= [];
+    this.dustRng ??= new Rng(0xd057);
+    const n = Math.round(R.LANDING_DUST_COUNT * ev.strength);
+    for (let i = 0; i < n; i++) {
+      const dir = this.dustRng.chance(0.5) ? 1 : -1;
+      const sp = 2 + 8 * ev.strength * this.dustRng.next();
+      this.dust.push({
+        x: ev.x + dir * this.dustRng.range(0, radius * 0.6),
+        y: ev.y - radius * 0.85,
+        vx: dir * sp,
+        vy: this.dustRng.range(0.5, 3.5),
+        life: 1,
+        size: this.dustRng.range(0.12, 0.28),
+      });
+    }
+  }
+
+  drawDust(dt, view, W) {
+    if (!this.dust?.length) return;
+    const { ctx } = this;
+    ctx.fillStyle = this.col(C.render.DUST_COLOR);
+    for (const d of this.dust) {
+      d.life -= dt * 2.2;
+      d.vx *= 1 - Math.min(1, dt * 4);
+      d.vy -= 6 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.life <= 0) continue;
+      ctx.globalAlpha = d.life * 0.7;
+      const x = view.left + ((((d.x - view.left) % W) + W) % W);
+      ctx.beginPath();
+      ctx.arc(x, d.y, d.size * (0.6 + d.life * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    this.dust = this.dust.filter((d) => d.life > 0);
   }
 
   /** Checkpoint: a small flag on a pole, at every wrapped copy in view. */

@@ -68,6 +68,8 @@ export class InfiniteMode {
 
   setup(game) {
     this.stopWorker();
+    this.gen = null; // the previous run's in-thread generator (if any) is done
+    this.task = null;
     this.game = game;
     const seedInt = hashSeed(this.seed);
     this.seedInt = seedInt;
@@ -86,8 +88,8 @@ export class InfiniteMode {
     this.spawned = false;
     this.waiting = true;
     this.debug = { guides: [], edges: [], version: 0 };
-    game.loadLevel({ name: 'infinite', platforms: [], spawn: { x: 0, y: C.ball.BALL_RADIUS + 0.05 }, labels: [], debug: this.debug });
-    game.spawnPlayer();
+    // A fresh world (new run = a new attempt, see Game.resetWorld).
+    game.resetWorld({ name: 'infinite', platforms: [], spawn: { x: 0, y: C.ball.BALL_RADIUS + 0.05 }, labels: [], debug: this.debug });
     game.player.modifiers = [];
     game.player.item = null;
     this.resetRun();
@@ -240,7 +242,7 @@ export class InfiniteMode {
     while (this.lastAdded < need) {
       const k = this.lastAdded + 1;
       let chunk = this.ready.get(k);
-      if (!chunk && !this.useWorker) chunk = this.produceInline(k, false);
+      if (!chunk && !this.useWorker && this.gen) chunk = this.produceInline(k, false);
       if (!chunk) {
         this.waiting = true;
         this.requestAhead(); // keep the worker going (it may only have been asked up to here)

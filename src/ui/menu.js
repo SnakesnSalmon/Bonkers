@@ -9,6 +9,7 @@ import { drawBall } from '../render/renderer.js';
 import { loadProfile, saveProfile, cleanName, getBestTime, saveSetting } from '../core/storage.js';
 import { dailySeed } from '../modes/stageMode.js';
 import { getBestDepth } from '../modes/infiniteMode.js';
+import { leaderboard } from '../online/leaderboard.js';
 import { formatTime } from './hud.js';
 
 export class Menu {
@@ -35,6 +36,7 @@ export class Menu {
           <button type="button" disabled>Party <small>coming soon</small></button>
           <button type="button" data-cmd="settings">Settings</button>
         </div>
+        <div class="menu-replays" hidden></div>
         <div class="menu-settings" hidden>
           <label><span>Sound</span><input type="checkbox" data-set="audio.AUDIO_ENABLED" /></label>
           <label><span>Volume</span><input type="range" min="0" max="1" step="0.05" data-set="audio.MASTER_VOLUME" /></label>
@@ -43,7 +45,7 @@ export class Menu {
           </label>
           <label><span>Debug readout</span><input type="checkbox" data-set="debug.DEBUG_HUD" /></label>
         </div>
-        <p class="menu-keys">Keys: A/D move · Space jump · R restart · Esc menu</p>
+        <p class="menu-keys">Keys: A/D move · Space jump · E item · R restart · Esc pause</p>
       </div>
     `;
     parent.appendChild(this.root);
@@ -96,7 +98,12 @@ export class Menu {
       if (cmd === 'daily') opts.onDaily();
       if (cmd === 'infinite') opts.onInfinite(seedInput.value.trim());
       if (cmd === 'settings') $('.menu-settings').hidden = !$('.menu-settings').hidden;
+      const watch = e.target.closest('[data-watch]')?.dataset.watch;
+      if (watch) location.search = `run=${watch}`;
     });
+
+    // Your best recorded runs (watch them again).
+    this.showReplays(today);
 
     // Settings (saved locally, applied to the config).
     for (const el of this.root.querySelectorAll('[data-set]')) {
@@ -155,4 +162,17 @@ export class Menu {
     };
     requestAnimationFrame(draw);
   }
+
+  /** "Watch" buttons for this device's best Daily (today) and Infinite runs. */
+  async showReplays(today) {
+    const el = this.root.querySelector('.menu-replays');
+    const [daily] = await leaderboard.top(`daily:${today}`, 1);
+    const [inf] = await leaderboard.top('infinite', 1);
+    const parts = [];
+    if (daily) parts.push(`<button type="button" data-watch="${daily.code}">▶ Watch your best Daily <small>${formatTime(daily.result.time)}</small></button>`);
+    if (inf) parts.push(`<button type="button" data-watch="${inf.code}">▶ Watch your deepest run <small>depth ${Math.floor(inf.result.depth)}</small></button>`);
+    el.innerHTML = parts.join('');
+    el.hidden = !parts.length;
+  }
+
 }

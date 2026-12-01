@@ -11,7 +11,7 @@
  *    stage each day.
  */
 import { CONFIG as C } from '../config.js';
-import { clearItemPlacements, respawnAtCheckpoint } from '../items/useItems.js';
+import { respawnAtCheckpoint } from '../items/useItems.js';
 import { generateStage } from '../level/generator/stageGenerator.js';
 import { getBestTime, recordTime } from '../core/storage.js';
 
@@ -85,8 +85,7 @@ export class StageMode {
   restart(game) {
     this.resetRun();
     this.usedDebug = false;
-    clearItemPlacements(game);
-    game.player.respawn(game.level.spawn);
+    game.resetWorld(); // a fresh world: each attempt replays exactly from a new game
   }
 
   /** Death: a full restart (or, with a debug-given Checkpoint, a respawn there). */
