@@ -5,7 +5,7 @@ around like a cylinder, rolling, jumping and dropping from platform to platform.
 Physics by [Planck.js](https://github.com/piqnt/planck.js) (a Box2D port), at a
 fixed timestep so runs are deterministic.
 
-**Status: Milestone 5.** Ball physics, movement, variable jump, air control and
+**Status: Milestone 6.** Ball physics, movement, variable jump, air control and
 horizontal wrap-around with keyboard and touch input (Milestone 1);
 impact-based death, the death effect, full restart and the fall-danger warning
 (Milestone 2); and the seeded stage generator: paths that branch, cross, merge
@@ -15,7 +15,9 @@ engine (Milestone 3); and complete Stage mode: main menu (name, ball color
 with a live preview, settings), timer, local best times, depth progress and
 the daily seed (Milestone 4); and Infinite mode: an endless descent streamed
 chunk by chunk with a difficulty ramp, depth score and local best depth, and
-perk popups that add modifiers to the ball (Milestone 5).
+perk popups that add modifiers to the ball (Milestone 5); and items
+(Checkpoint, Placeable Platform, Rope) with upgrades, assist gaps deep in
+Infinite mode, and guaranteed assist offers (Milestone 6).
 
 ## Run locally
 
@@ -77,7 +79,9 @@ prints generation reports (platforms, paths, branches, merges, shortcuts, time).
 | Debug flight: float through platforms, steer with move/jump/down (`debug.FLIGHT_SPEED`) | F | — |
 | Tuning panel | ` (backquote) | ⚙ button |
 | Debug perk menu: give yourself any perk/stacks; pauses the game; runs using it aren't recorded (`debug.DEBUG_PERK_MENU`) | P | ✚ button |
-| Use item (Milestone 6) | E / Shift | ITEM |
+| Use item (Checkpoint: plant / Platform: place / Rope: fire or let go) | E / Shift | ITEM |
+| Jump off the rope | Space / W / ↑ | JUMP |
+| Swing on the rope | A/D or ←/→ | ◀ ▶ |
 | Ground pound / air brake (when owned) | S/↓ · Q | ▼ · BRAKE (appear once owned) |
 | Choose perk | 1 / 2 / 3 or click | tap a card |
 
@@ -128,7 +132,8 @@ src/
   core/rng.js             seeded PRNG (mulberry32); never Math.random()
   physics/world.js        Planck world creation, stepping, contact helpers
   player/player.js        ball body, movement, jump, ground detection, wrap, impact/death rule
-  modifiers/               modifier definitions (data), stat computation, perk rolls
+  modifiers/               modifier definitions (data), stat computation, perk rolls (+ guaranteed assist offer)
+  items/                  item definitions (data) and using them (checkpoint, placed platforms, rope aim)
   input/                  InputFrame per tick; keyboard + multi-touch sources
   level/level.js          builds platform bodies + wrap ghost bodies
   level/testLevel.js      hand-made test level (?level=test)
@@ -147,7 +152,7 @@ src/
   audio/audio.js          Web Audio: speed whoosh
   ui/                     main menu, HUD (timer/depth, best, deaths, depth bar, modifiers, debug readout), perk popup, live tuning panel
   core/storage.js         local saves: profile (name, color), settings, best times, best depth
-tests/                    node:test checks of movement, death, the generator and Infinite mode
+tests/                    node:test checks of movement, death, the generator, Infinite mode, items and assist gaps
 tools/                    dev server, vendor script, generation report
 vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree, robust-predicates),
                           poly-decomp 0.3.0; MIT / Unlicense, licenses in vendor/
@@ -248,16 +253,18 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
   Normal paths use profile d (normal → hard), shortcuts go from hard up to
   `INFINITE_HARD_EXTRAPOLATION`, and the number of paths grows with d.
 - **Score.** Depth (units below the start), with the local best depth saved
-  (`bonkers.bestDepth`). Death ends the run (checkpoint respawns come with
-  items in Milestone 6). Runs that used debug flight aren't recorded.
+  (`bonkers.bestDepth`). Death ends the run, unless a planted Checkpoint has
+  respawns left. Runs that used debug flight or the debug perk menu aren't
+  recorded.
 - **Perks.** At `PERK_FIRST_DEPTH`, then at intervals growing by
   `PERK_INTERVAL_GROWTH`, a perk is earned; it is handed out the next time
   the ball is on the ground and alive ("land safely to claim it"), so a long
   fall past several milestones earns just one. The game pauses with
   `PERK_CHOICE_COUNT` cards,
-  rolled from their own seeded stream (weighted by `RARITY_WEIGHTS`, no
-  duplicates, `MODIFIER_MAX_STACK` respected). Only modifiers for now; items
-  and upgrades join the pool in Milestone 6. Every run starts with the base ball.
+  rolled from their own seeded stream: each card's category by
+  `PERK_CATEGORY_WEIGHTS` (modifier / item / item upgrade, among those possible),
+  modifiers weighted by `RARITY_WEIGHTS`, no duplicates, `MODIFIER_MAX_STACK`
+  respected. Every run starts with the base ball and no item.
 - **Modifiers** (18, data-driven in `modifiers/definitions.js`): Heavyweight,
   Featherweight, Grippy, Rubber Shell, Compact, Momentum Keeper, Quick Start,
   Overdrive, Air Steering, Strong Brakes, Spring Legs, Double Jump, Long Coyote,
@@ -268,6 +275,53 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
   exponential time in an outline's concave corners; one shape took 77 s. It
   now runs only up to `EXACT_DECOMP_MAX_REFLEX` corners, and plain
   triangulation covers the rest.
+
+## Design notes (Milestone 6)
+
+- **Items** (one held at a time, data-driven in `items/definitions.js`, levels
+  1..`ITEM_MAX_LEVEL`). Picking a new item replaces the held one; the card
+  warns that its upgrades are lost. An upgrade card raises the held item's
+  level (and adds that level's extra charges). The HUD shows the item, level,
+  charges/respawns and state; the touch ITEM button is dimmed without one.
+  - **Checkpoint:** E on the ground plants a flag (pressing again moves it,
+    `CHECKPOINT_MOVABLE`). Death then respawns the ball there at rest,
+    `CHECKPOINT_RESPAWNS_BY_LEVEL` times; then the item is gone. Infinite
+    mode keeps the chunks released since the flag was planted and brings them
+    back on a respawn.
+  - **Placeable Platform:** a flat platform right under the ball, even
+    mid-fall; the landing still goes through the impact rule (too fast =
+    death). `PLATFORM_CHARGES_BY_LEVEL` uses; lasts
+    `PLACED_PLATFORM_LIFETIME` (0 = for good).
+  - **Rope:** E fires it: `ROPE_AIM_RAYS` rays across the upward
+    `ROPE_AIM_CONE_ANGLE` cone (wrap-aware: they hit the wrap ghost bodies)
+    find the nearest surface within `ROPE_LENGTH_BY_LEVEL`. Nothing in reach:
+    a `ROPE_MISS_COOLDOWN`. On attach the speed along the rope is removed and
+    the rest multiplied by `ROPE_ATTACH_SPEED_MULT`; a Planck rope joint (max
+    length only, so it can go slack) holds the ball, which slides down at
+    `ROPE_SLIDE_SPEED` and lets go at the end. Left/right pumps the swing
+    (`ROPE_SWING_CONTROL`), jump lets go with `ROPE_JUMP_VELOCITY` (swing
+    direction blended with up by `JUMP_NORMAL_BLEND`), E lets go too. Joints
+    make no contacts, so rope jerks never kill. The anchor moves with the ball
+    across the wrap.
+- **Assist gaps.** Below `ASSIST_REQUIRED_START_DEPTH`, a share of placements
+  (`ASSIST_GAP_CHANCE_START` growing toward `_MAX`) becomes an assist gap: a
+  wide gap or a long drop (`ASSIST_DROP_SHARE`) sized beyond what the base
+  ball can do at full ability (fairness 1.0) but within the assist margin
+  (`ASSIST_MIN_MARGIN` growing toward `MAX_FAIRNESS_MARGIN`, over
+  `ASSIST_RAMP_SCALE`). The generator checks the base ball really can't make
+  it, then which assists at base level can (`ASSIST_TYPES`: Spring Legs,
+  Reinforced Shell, Air Steering, Overdrive by their stats; Double Jump, Air
+  Brake by acting mid-flight; Placeable Platform by placing one and going on
+  from it; Rope by attaching, swinging and letting go). Each listed assist is
+  then replayed in the real physics engine with that modifier/item and its key
+  presses; it needs at least `ASSIST_MIN_SOLUTIONS`. The G overlay shows
+  assist gaps in magenta.
+- **Guaranteed assist offer.** Each perk popup looks at the assist gaps
+  between here and the next popup (the worker generates that far ahead; the
+  game waits if a popup is due before they're known). If the player can't
+  clear some of them with what they have, one card is replaced by an assist
+  that clears the most of them ("Clears what lies ahead"), drawn with the
+  normal weights; Double Jump only if nothing else would do.
 
 ## Design notes (Milestone 3)
 
@@ -311,10 +365,12 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
 All values from the spec's config list exist in `config.js`. Used so far:
 `world.*`, `ball.*`, `movement.*`, `jump.*`, `death.*`, `paths.*`,
 `shortcuts.*`, `difficulty.*`, `platforms.*`, `generation.*`, `audio.*`,
-`camera.*`, `ui.*`, `render.*`, `debug.*`, `player.*`, `modifiers.*`, most of
-`perks.*` and the streaming/difficulty part of `infinite.*`.
+`camera.*`, `ui.*`, `render.*`, `debug.*`, `player.*`, `modifiers.*`,
+`perks.*`, `items.*` and `infinite.*`.
 
 | Not used yet | Milestone |
 | --- | --- |
-| `items.*`, `perks.PERK_CATEGORY_WEIGHTS` (items/upgrades), `infinite.ASSIST_*`, `infinite.MAX_FAIRNESS_MARGIN` | 6 |
 | `party.*` | 8 |
+
+`items.ROPE_LENGTH` (10) is kept from the spec as documentation: the game reads
+`ROPE_LENGTH_BY_LEVEL`, whose first entry is the base length.

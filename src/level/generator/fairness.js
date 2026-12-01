@@ -16,6 +16,7 @@
  * can keep other platforms out of it.
  */
 import { CONFIG as C } from '../../config.js';
+import { computePlayerStats } from '../../modifiers/stats.js';
 import { closestOnPolygon, edgeNormal, pointInPolygon, pointSegment, topAt, translate, bounds } from './geometry.js';
 
 const DEG = Math.PI / 180;
@@ -25,30 +26,32 @@ const LANDING_END_MARGIN = 0.6;
 // after pivoting around the corner: sqrt(4/7 * g * r) for a rolling disc.
 const leaveSpeed = () => Math.sqrt((4 / 7) * C.world.GRAVITY * C.ball.BALL_RADIUS);
 
-/** Base-character abilities scaled by a fairness margin. */
-export function ability(margin) {
-  const m = C.movement;
+/**
+ * Abilities scaled by a fairness margin: the base character's, or (assist
+ * checks) those of a ball with some modifiers, from its computed stats.
+ */
+export function ability(margin, stats = null) {
+  const s = stats ?? computePlayerStats([]);
   return {
     margin,
     g: C.world.GRAVITY,
     r: C.ball.BALL_RADIUS,
-    cap: m.CONTROL_SPEED_CAP,
-    accel: m.GROUND_ACCELERATION,
-    airAccel: m.GROUND_ACCELERATION * m.AIR_CONTROL_MULTIPLIER,
-    brake: m.GROUND_ACCELERATION * m.COUNTER_STEER_STRENGTH,
-    airBrake: m.GROUND_ACCELERATION * m.AIR_CONTROL_MULTIPLIER * m.COUNTER_STEER_STRENGTH,
-    jumpV: C.jump.JUMP_MAX_VELOCITY * margin,
+    cap: s.speedCap,
+    accel: s.groundAccel,
+    airAccel: s.groundAccel * s.airControl,
+    brake: s.groundAccel * s.counterSteer,
+    airBrake: s.groundAccel * s.airControl * s.counterSteer,
+    jumpV: s.jumpMax * margin,
     // Jump strengths a player can pick by holding jump longer or shorter:
     // full, medium and a short hop (lower arcs clear low ceilings).
-    jumpVs: [
-      C.jump.JUMP_MAX_VELOCITY,
-      (C.jump.JUMP_MAX_VELOCITY + C.jump.JUMP_MIN_VELOCITY) / 2,
-      C.jump.JUMP_MIN_VELOCITY,
-    ].map((v) => v * margin),
-    blend: C.jump.JUMP_NORMAL_BLEND,
-    impactLimit: C.death.DEATH_IMPACT_SPEED * margin,
-    groundCos: Math.cos(C.movement.GROUND_MAX_SLOPE_ANGLE * DEG),
+    jumpVs: [s.jumpMax, (s.jumpMax + s.jumpMin) / 2, s.jumpMin].map((v) => v * margin),
+    blend: s.jumpNormalBlend,
+    impactLimit: s.deathImpactSpeed * margin,
+    groundCos: Math.cos(s.groundMaxSlopeAngle * DEG),
     capCos: Math.cos(C.death.IMPACT_FALL_CAP_MAX_SLOPE * DEG),
+    // Mid-air abilities (assist checks).
+    airJumpV: s.airJumps > 0 ? s.airJumpVelocity : 0,
+    airBrakeMult: s.airBrake ? s.airBrakeMult : 1,
   };
 }
 
@@ -129,7 +132,7 @@ export function launchOptions(node, side, ab, opts = {}) {
  * Simulate one attempt. `target` and `obstacles` are {poly, b} in the launch's
  * coordinate frame (already shifted for wrap). Returns the outcome.
  */
-function simulate(launch, speed, jump, aimX, target, obstacles, ab, jumpV = ab.jumpV) {
+function simulate(launch, speed, jump, aimX, target, obstacles, ab, jumpV = ab.jumpV, act = null) {
   const dt = C.generation.FAIRNESS_SIM_DT;
   const { r, g } = ab;
   const side = launch.side;
@@ -152,10 +155,39 @@ function simulate(launch, speed, jump, aimX, target, obstacles, ab, jumpV = ab.j
     vx += dx * dv;
     vy += dy * dv;
   }
-  const points = [[x, y]];
+  return fly({ x, y, vx, vy, points: [[x, y]] }, launch, aimX, target, obstacles, ab, act);
+}
+
+/**
+ * The flight from a state: air steering toward aimX, collisions, landing.
+ * act (assist checks), once, at act.frac of the estimated time to reach the
+ * target's height (or act.t seconds):
+ *   airJump: vertical speed up to ab.airJumpV;  brake: velocity x ab.airBrakeMult;
+ *   stop: return the state there ({result: 'stopped', ...}) for the caller.
+ */
+function fly(st, launch, aimX, target, obstacles, ab, act = null) {
+  const dt = C.generation.FAIRNESS_SIM_DT;
+  const { r, g } = ab;
+  let { x, y, vx, vy } = st;
+  const points = st.points;
   const yTarget = target.b.maxY + r;
   const floorY = target.b.minY - 4;
+  let actAt = Infinity;
+  if (act) {
+    const disc = vy * vy + 2 * g * Math.max(0, y - yTarget);
+    actAt = act.t ?? Math.max(dt, ((vy + Math.sqrt(Math.max(0, disc))) / g) * act.frac);
+  }
   for (let i = 1; i < 600; i++) {
+    if (i * dt >= actAt) {
+      actAt = Infinity;
+      if (act.kind === 'stop') return { result: 'stopped', x, y, vx, vy, points, t: i * dt };
+      if (act.kind === 'airJump') vy = Math.max(vy, ab.airJumpV);
+      if (act.kind === 'brake') {
+        vx *= ab.airBrakeMult;
+        vy *= ab.airBrakeMult;
+      }
+      act.at = i * dt;
+    }
     // Air steering toward aimX, like a player: estimate time until reaching
     // the target's height and the horizontal speed needed to get there.
     const disc = vy * vy + 2 * g * Math.max(0, y - yTarget);
@@ -222,7 +254,7 @@ function simulate(launch, speed, jump, aimX, target, obstacles, ab, jumpV = ab.j
         // down a steep face into a valley is a NEW contact with its own impact).
         const settled = settle(x, y, vx, vy, ob.poly, ab);
         if (!settled.ok) return { result: settled.reason, x, y, impact: settled.impact, points };
-        return { result: 'landed', x, y, impact: Math.max(impact, settled.maxImpact), points, vx, vy };
+        return { result: 'landed', x, y, impact: Math.max(impact, settled.maxImpact), points, vx, vy, t: i * dt };
       }
       points.push([x, y]);
       return { result: 'blocked', points, by: ob.ref };
@@ -429,3 +461,236 @@ export function maxReach(launches, drop, ab, opts = {}) {
 }
 
 export { translate };
+
+// ===========================================================================
+// Assist checks (Infinite mode assist gaps, Milestone 6)
+// ===========================================================================
+
+/** Nearest hit of a ray from (ox, oy) along unit (dx, dy), up to len, on any polygon edge. */
+function rayHit(ox, oy, dx, dy, len, polys) {
+  let best = null;
+  for (const poly of polys) {
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, ay] = poly[i];
+      const [bx, by] = poly[(i + 1) % poly.length];
+      const ex = bx - ax;
+      const ey = by - ay;
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((ax - ox) * ey - (ay - oy) * ex) / den;
+      const u = ((ax - ox) * dy - (ay - oy) * dx) / den;
+      if (t < 0 || t > len || u < 0 || u > 1) continue;
+      if (!best || t < best.d) best = { x: ox + dx * t, y: oy + dy * t, d: t };
+    }
+  }
+  return best;
+}
+
+/** Where the rope would attach from (x, y): the nearest surface inside the aim cone (like aimRope in the game). */
+export function ropeAnchor(x, y, len, polys) {
+  const half = (C.items.ROPE_AIM_CONE_ANGLE / 2) * DEG;
+  const n = Math.max(2, C.items.ROPE_AIM_RAYS);
+  let best = null;
+  for (let i = 0; i < n; i++) {
+    const a = -half + (2 * half * i) / (n - 1);
+    const hit = rayHit(x, y, Math.sin(a), Math.cos(a), len, polys);
+    if (hit && (!best || hit.d < best.d)) best = hit;
+  }
+  return best;
+}
+
+/**
+ * On the rope from state st: attach (speed along the rope removed, the rest
+ * x ROPE_ATTACH_SPEED_MULT), pump the swing toward aimX, slide down; let go
+ * with a rope jump after `release` seconds (null = slide off the end). Then
+ * the normal flight. Touching anything while on the rope hands over to the
+ * flight (which judges the contact).
+ */
+function ropeFly(st, anchor, maxLen, release, launch, aimX, target, obstacles, ab) {
+  const dt = C.generation.FAIRNESS_SIM_DT;
+  const I = C.items;
+  const { r, g } = ab;
+  let { x, y, vx, vy } = st;
+  const points = st.points.slice();
+  const ax = anchor.x;
+  const ay = anchor.y;
+  let d = Math.hypot(x - ax, y - ay) || 1e-6;
+  let ux = (x - ax) / d;
+  let uy = (y - ay) / d;
+  const vr0 = vx * ux + vy * uy;
+  vx = (vx - ux * vr0) * I.ROPE_ATTACH_SPEED_MULT;
+  vy = (vy - uy * vr0) * I.ROPE_ATTACH_SPEED_MULT;
+  let len = d;
+  for (let i = 1; i < 600; i++) {
+    const t = i * dt;
+    if (release !== null && t >= release) {
+      // Rope jump: swing direction blended with up (JUMP_NORMAL_BLEND).
+      d = Math.hypot(x - ax, y - ay) || 1;
+      ux = (x - ax) / d;
+      uy = (y - ay) / d;
+      const vr = vx * ux + vy * uy;
+      let sx = vx - ux * vr;
+      let sy = vy - uy * vr;
+      const sl = Math.hypot(sx, sy);
+      if (sl > 0.5) {
+        sx /= sl;
+        sy /= sl;
+      } else {
+        sx = Math.sign(aimX - x);
+        sy = 0;
+      }
+      let jx = sx * ab.blend;
+      let jy = sy * ab.blend + (1 - ab.blend);
+      const jl = Math.hypot(jx, jy) || 1;
+      jx /= jl;
+      jy /= jl;
+      const along = vx * jx + vy * jy;
+      const dv = Math.max(along, 0) + I.ROPE_JUMP_VELOCITY - along;
+      return fly({ x, y, vx: vx + jx * dv, vy: vy + jy * dv, points }, launch, aimX, target, obstacles, ab);
+    }
+    const prev = { x, y, vx, vy, points };
+    // Pump toward the target.
+    d = Math.hypot(x - ax, y - ay) || 1;
+    let tx = -(y - ay) / d;
+    let ty = (x - ax) / d;
+    if (tx * (aimX - x) < 0) {
+      tx = -tx;
+      ty = -ty;
+    }
+    vx += tx * I.ROPE_SWING_CONTROL * dt;
+    vy += ty * I.ROPE_SWING_CONTROL * dt - g * dt;
+    x += vx * dt;
+    y += vy * dt;
+    len += I.ROPE_SLIDE_SPEED * dt;
+    if (len >= maxLen) return fly({ x, y, vx, vy, points }, launch, aimX, target, obstacles, ab);
+    d = Math.hypot(x - ax, y - ay) || 1;
+    if (d > len) {
+      ux = (x - ax) / d;
+      uy = (y - ay) / d;
+      x = ax + ux * len;
+      y = ay + uy * len;
+      const vr = vx * ux + vy * uy;
+      if (vr > 0) {
+        vx -= ux * vr;
+        vy -= uy * vr;
+      }
+    }
+    if (i % 3 === 0) points.push([x, y]);
+    for (const ob of obstacles) {
+      if (x < ob.b.minX - r || x > ob.b.maxX + r || y < ob.b.minY - r || y > ob.b.maxY + r) continue;
+      const c = closestOnPolygon(x, y, ob.poly);
+      if (c.inside || c.d < r) return fly(prev, launch, aimX, target, obstacles, ab);
+    }
+  }
+  return { result: 'miss', points };
+}
+
+/** Does obstacle o (with bounds b) overlap the box? (A placed platform there would be inside something.) */
+function overlapsBox(o, x0, x1, y0, y1) {
+  const b = o.b;
+  if (b.maxX < x0 || b.minX > x1 || b.maxY < y0 || b.minY > y1) return false;
+  for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [(x0 + x1) / 2, (y0 + y1) / 2]]) {
+    const c = closestOnPolygon(x, y, o.poly);
+    if (c.inside || c.d < 0.2) return true;
+  }
+  return false;
+}
+
+/**
+ * Can the ball make this transition with ONE assist (at its base level, no
+ * fairness margin)? `ab` must already carry the assist's stats (see
+ * ability(1, stats)). kind:
+ *   'stats'     a stat modifier (Spring Legs, Reinforced Shell, Air Steering, Overdrive)
+ *   'airJump'   Double Jump: one air jump at some point of the flight
+ *   'brake'     Air Brake: once, at some point of the flight
+ *   'platform'  Placeable Platform: placed under the ball mid-air, land on it, go on from there
+ *   'rope'      Rope: fired mid-air, swing/slide, then let go (jump or slide off)
+ * The successful plan says when to act (act.t, seconds after leaving).
+ * @returns {{ok:boolean, launch?, speed?, jump?, jumpV?, aimX?, act?, points?, alternatives?}}
+ */
+export function evaluateAssist(kind, launches, targetPoly, obstacles, ab, opts = {}) {
+  if (kind === 'stats') return evaluateTransition(launches, targetPoly, obstacles, ab, opts);
+  const target = { poly: targetPoly, b: bounds(targetPoly), isTarget: true };
+  const obs = [target, ...obstacles.map((o) => ({ ...o, b: bounds(o.poly) }))];
+  const G = C.generation;
+  const samples = Math.max(2, G.ASSIST_SPEED_SAMPLES);
+  const polys = obs.map((o) => o.poly);
+  const found = [];
+  for (const launch of launches) {
+    const side = launch.side;
+    const tb = target.b;
+    const nearX = side > 0 ? tb.minX : tb.maxX;
+    const span = tb.maxX - tb.minX;
+    const aim = opts.aimX ?? nearX + side * Math.min(span * 0.35, span - ab.r);
+    const tries = launch.jumpOnly ? [] : [0];
+    tries.push(...ab.jumpVs);
+    for (const jv of tries) {
+      const jump = jv > 0;
+      for (let k = 0; k < samples; k++) {
+        const speed = launch.vmin + ((launch.vmax - launch.vmin) * k) / (samples - 1);
+        for (const frac of G.ASSIST_ACTION_FRACTIONS) {
+          const base = { launch, speed, jump, jumpV: jv, aimX: aim };
+          let res = null;
+          let extra = {};
+          if (kind === 'airJump' || kind === 'brake') {
+            const act = { kind, frac };
+            res = simulate(launch, speed, jump, aim, target, obs, ab, jv, act);
+            if (act.at === undefined) continue; // over before acting: not this assist's doing
+            extra = { act: { kind, t: act.at } };
+          } else {
+            const st = simulate(launch, speed, jump, aim, target, obs, ab, jv, { kind: 'stop', frac });
+            if (st.result !== 'stopped') continue;
+            if (kind === 'platform') {
+              // Land on a platform placed right under the ball (flat: head-on = fall speed).
+              if (Math.max(0, -st.vy) > ab.impactLimit) continue;
+              const w = C.items.PLACED_PLATFORM_WIDTH_BY_LEVEL[0];
+              const top = st.y - ab.r - C.items.PLACED_PLATFORM_GAP;
+              const x0 = st.x - w / 2;
+              const x1 = st.x + w / 2;
+              const t2 = top - C.items.PLACED_PLATFORM_THICKNESS;
+              // Inside (or right against) another platform: not a fair place for it.
+              if (obs.some((o) => !o.isTarget && overlapsBox(o, x0 - 0.3, x1 + 0.3, t2 - 0.3, top + 2.2))) continue;
+              const placed = [
+                [x0, t2],
+                [x1, t2],
+                [x1, top],
+                [x0, top],
+              ];
+              const node = { outline: placed, top: [[x0, top], [x1, top]] };
+              const side2 = Math.sign((tb.minX + tb.maxX) / 2 - st.x) || side;
+              const l2 = launchOptions(node, side2, ab);
+              const res2 = evaluateTransition(l2, targetPoly, [...obstacles, { poly: placed, own: true }], ab);
+              if (!res2.ok) continue;
+              res = { result: 'landed', points: st.points.concat(res2.points), x: res2.landing.x, y: res2.landing.y, impact: res2.landing.impact };
+              extra = {
+                act: { kind: 'platform', t: st.t },
+                placed: { x: st.x, top, width: w },
+                second: { launch: res2.launch, speed: res2.speed, jump: res2.jump, jumpV: res2.jumpV, aimX: res2.aimX },
+              };
+            } else if (kind === 'rope') {
+              const maxLen = C.items.ROPE_LENGTH_BY_LEVEL[0];
+              const anchor = ropeAnchor(st.x, st.y, maxLen, polys);
+              if (!anchor) continue;
+              for (const release of [null, ...G.ASSIST_ROPE_RELEASES]) {
+                const rr = ropeFly(st, anchor, maxLen, release, launch, aim, target, obs, ab);
+                if (rr.result === 'landed') {
+                  res = rr;
+                  extra = { act: { kind: 'rope', t: st.t }, anchor: { x: anchor.x, y: anchor.y }, release };
+                  break;
+                }
+              }
+              if (!res) continue;
+            }
+          }
+          if (res?.result !== 'landed') continue;
+          const ok = { ok: true, ...base, ...extra, landing: { x: res.x, y: res.y, impact: res.impact }, points: res.points };
+          if (!opts.all) return ok;
+          found.push(ok);
+          if (found.length >= 6) return { ...found[0], alternatives: found };
+        }
+      }
+    }
+  }
+  if (found.length) return { ...found[0], alternatives: found };
+  return { ok: false, reason: 'no-assist-way' };
+}

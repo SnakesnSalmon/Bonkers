@@ -43,7 +43,8 @@ import { Platform } from '../../platforms/platform.js';
 import { buildCompoundPlatform, buildBlock } from '../../platforms/compound.js';
 import { profileAt, isHardProfile } from './profiles.js';
 import { SpatialIndex, expandBounds } from './spatialIndex.js';
-import { ability, launchOptions, evaluateTransition, maxReach, exitCorner } from './fairness.js';
+import { ability, launchOptions, evaluateTransition, evaluateAssist, maxReach, exitCorner } from './fairness.js';
+import { activeAssists, assistStats } from './assists.js';
 import { bounds, translate, polygonDistance, polylinePolygonDistance } from './geometry.js';
 import { replayGame, replayTransition } from './physicsCheck.js';
 
@@ -53,7 +54,16 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** How the fairness check got across (kept for debugging and real-physics replays). */
 function planOf(res) {
   const L = res.launch;
-  return { launch: { kind: L.kind, x: L.x, y: L.y, n: L.n, side: L.side }, speed: res.speed, jump: res.jump, jumpV: res.jumpV, aimX: res.aimX };
+  const plan = { launch: { kind: L.kind, x: L.x, y: L.y, n: L.n, side: L.side }, speed: res.speed, jump: res.jump, jumpV: res.jumpV, aimX: res.aimX };
+  // Assist plans: when to act, and what (see fairness.js evaluateAssist).
+  if (res.act) plan.act = { ...res.act };
+  if (res.placed) plan.placed = { ...res.placed };
+  if (res.second) plan.second = planOf(res.second);
+  if (res.anchor) {
+    plan.anchor = { ...res.anchor };
+    plan.release = res.release;
+  }
+  return plan;
 }
 
 /**
@@ -170,6 +180,16 @@ export class StageGenerator {
 
   /** Profile t for shortcuts at height y ("hard"). */
   shortcutT(_y) {
+    return 1;
+  }
+
+  /** Chance that a placement at height y is an assist gap (Stage: never). */
+  assistChance(_y) {
+    return 0;
+  }
+
+  /** Fairness margin (> 1) an assist gap at height y may need. */
+  assistMargin(_y) {
     return 1;
   }
 
@@ -450,7 +470,13 @@ export class StageGenerator {
     }
     const tb = bounds(targetPoly);
     const q = expandBounds(
-      { minX: Math.min(lp.x, tb.minX), minY: Math.min(lp.y, tb.minY), maxX: Math.max(lp.x, tb.maxX), maxY: Math.max(lp.y, tb.maxY) + 4 },
+      {
+        minX: Math.min(lp.x, tb.minX),
+        minY: Math.min(lp.y, tb.minY),
+        maxX: Math.max(lp.x, tb.maxX),
+        // A rope may attach to anything within its reach above the ball.
+        maxY: Math.max(lp.y, tb.maxY) + (opts.assist === 'rope' ? C.items.ROPE_LENGTH_BY_LEVEL[0] : 4),
+      },
       4,
     );
     const obstacles = [];
@@ -458,6 +484,7 @@ export class StageGenerator {
       obstacles.push({ poly: translate(item.poly, dx), own: item.node === from, ref: item.node });
     }
     const evalOpts = target === this.goal ? { aimX: lp.x + side * 3 } : opts;
+    if (opts.assist) return evaluateAssist(opts.assist, launches, targetPoly, obstacles, ab, evalOpts);
     return evaluateTransition(launches, targetPoly, obstacles, ab, evalOpts);
   }
 
@@ -711,6 +738,13 @@ export class StageGenerator {
     // Jump gap: too wide to roll across, so a jump is required (not for the
     // shared landing of a V or right after a momentum runway).
     const wantJump = !opts.emergency && !sib && !cur.runway && this.rng.chance(C.paths.JUMP_GAP_CHANCE);
+    // Assist gap (Infinite, deep down): more than the base character can do,
+    // cleared by some modifiers/items. No random draw where the chance is 0,
+    // so Stage generation is unaffected.
+    const assistChance = !opts.emergency && !sib && !cur.runway && !p.isShortcut && cur.kind !== 'side' && !wantChoice ? this.assistChance(launch.y) : 0;
+    const wantAssist = assistChance > 0 && this.rng.chance(assistChance);
+    const assistDrop = wantAssist && this.rng.chance(C.infinite.ASSIST_DROP_SHARE);
+    const abA = wantAssist ? ability(this.assistMargin(launch.y)) : null;
 
     for (let a = 0; a < A; a++) {
       const relax = opts.emergency ? 1 : a / A;
@@ -722,6 +756,7 @@ export class StageGenerator {
       const simple = opts.emergency || a >= A - 3;
       let usedMomentum = false;
       let usedJumpGap = false;
+      let usedAssist = false;
       let h =(this.rng.inRange(G.PATH_DROP_RANGE) / profile.PLATFORM_DENSITY) * (1 - 0.45 * relax);
       h = Math.max(2.5, Math.min(h, launch.y - floorY));
       if (launch.y - h < floorY - 0.01 || h < 2) return null;
@@ -738,6 +773,13 @@ export class StageGenerator {
         if (mg) {
           g = mg;
           usedMomentum = true;
+        }
+      } else if (wantAssist && a < A / 2) {
+        const sized = this.assistGapSize(cur, s, h, abA, assistDrop);
+        if (sized) {
+          ({ h, g } = sized);
+          if (assistDrop) ang = Math.min(ang, 6); // nearly flat: the drop's speed counts head-on
+          usedAssist = true;
         }
       } else if (wantJump && a < A / 2) {
         // A jump adds height before the fall, so keep the drop small enough
@@ -797,7 +839,19 @@ export class StageGenerator {
       if (!shape) continue;
       const cand = this.nodeData(shape, { safeSpot });
       if (!this.clearanceOK(cand, prevEdge)) continue;
-      const res = this.evaluate(cur, s, cand, ab);
+      let res;
+      let assist = null;
+      if (usedAssist) {
+        // Possible with the extra margin, impossible for the base character
+        // (full ability), and cleared by enough different assists.
+        res = this.evaluate(cur, s, cand, abA);
+        if (!res.ok || this.evaluate(cur, s, cand, ability(1)).ok) continue;
+        const ways = this.findAssists(cur, s, cand);
+        if (ways.length < C.infinite.ASSIST_MIN_SOLUTIONS) continue;
+        assist = { kind: assistDrop ? 'drop' : 'gap', margin: abA.margin, ways };
+      } else {
+        res = this.evaluate(cur, s, cand, ab);
+      }
       if (!res.ok) continue;
       if (usedJumpGap) {
         // Must really need the jump: rolling off at full ability (no margin)
@@ -817,8 +871,14 @@ export class StageGenerator {
       // Accept.
       const kind = p.isShortcut ? 'shortcut' : runway ? 'runway' : 'normal';
       const node = this.addNode(cand, p, kind, { planned, toward, runway, profileT: profile.t, shortcut: !!p.isShortcut, chunk: Math.floor(-nearY / C.world.CHUNK_HEIGHT) });
-      const edge = this.addEdge(cur, node, s, res, p.isShortcut ? 'shortcut' : 'main', ab.margin);
+      const edge = this.addEdge(cur, node, s, res, p.isShortcut ? 'shortcut' : 'main', assist ? assist.margin : ab.margin);
       edge.jumpGap = usedJumpGap && res.jump;
+      if (assist) {
+        edge.assist = assist;
+        // Keep every assist's way clear too, not just the estimate's.
+        for (const w of assist.ways) edge.items.push(this.index.add({ kind: 'zone', line: w.points, bounds: bounds(w.points), edge }));
+        this.report.assistGaps = (this.report.assistGaps ?? 0) + 1;
+      }
       if (sib) {
         this.addEdge(sib, node, sib.planned, sibRes, 'side', ab.margin);
         cur.sibling = null;
@@ -856,6 +916,39 @@ export class StageGenerator {
     const jump = maxReach(launchOptions(cur, s, ab), h, ab, { jump: true });
     if (jump - roll < 3) return null;
     return this.rng.range(roll + 1, jump - 2);
+  }
+
+  /**
+   * Assist gap sizing: a wide gap (beyond the base character's farthest jump,
+   * within reach at the assist margin) or a long drop (a flat landing from
+   * there is above the base impact limit, within it at the assist margin).
+   * @returns {{h:number, g:number}|null}
+   */
+  assistGapSize(cur, s, h, abA, drop) {
+    const base = ability(1);
+    if (drop) {
+      const hBase = base.impactLimit ** 2 / (2 * base.g);
+      const hMax = abA.impactLimit ** 2 / (2 * abA.g);
+      if (hMax - hBase < 2) return null;
+      return { h: this.rng.range(hBase + 1, hMax - 0.5), g: this.rng.range(1.5, 4) };
+    }
+    const far = maxReach(launchOptions(cur, s, abA), h, abA);
+    const near = maxReach(launchOptions(cur, s, base), h, base);
+    if (far - near < 2.5) return null;
+    return { h, g: this.rng.range(near + 1, far - 1) };
+  }
+
+  /**
+   * Which assists (at base level) get from `cur` (leaving toward s) onto the
+   * candidate: [{id, kind, plan, points}].
+   */
+  findAssists(cur, s, cand) {
+    const ways = [];
+    for (const a of activeAssists()) {
+      const res = this.evaluate(cur, s, cand, ability(1, assistStats(a)), { assist: a.kind });
+      if (res.ok) ways.push({ id: a.id, kind: a.kind, plan: planOf(res), points: res.points });
+    }
+    return ways;
   }
 
   /**
@@ -1124,8 +1217,33 @@ export class StageGenerator {
     }
   }
 
+  /**
+   * Assist gap: replay each listed assist in real physics (with that modifier
+   * or item); an assist whose plans all fail is dropped from the list. Too few
+   * left: the transition fails.
+   */
+  verifyAssistEdge(game, e) {
+    const kept = [];
+    for (const w of e.assist.ways) {
+      const assist = { id: w.id, kind: w.kind };
+      if (replayTransition(game, w.plan, e.from.platform, e.to.platform, assist).ok) {
+        kept.push(w);
+        continue;
+      }
+      const a = activeAssists().find((x) => x.id === w.id);
+      const res = this.evaluate(e.from, e.side, e.to, ability(1, assistStats(a)), { assist: w.kind, all: true });
+      const alt = (res.alternatives ?? []).find((o) => replayTransition(game, planOf(o), e.from.platform, e.to.platform, assist).ok);
+      if (alt) kept.push({ ...w, plan: planOf(alt), points: alt.points });
+    }
+    e.assist.ways = kept;
+    if (kept.length >= C.infinite.ASSIST_MIN_SOLUTIONS) return;
+    this.report.physicsFailed++;
+    this.report.failedEdges.push({ from: e.from.id, to: e.to.id, kind: e.kind, reason: 'assist' });
+  }
+
   /** Replay one transition; fall back to the estimate's other options; reject if none works. */
   verifyEdge(game, e) {
+    if (e.assist) return this.verifyAssistEdge(game, e);
     if (e.jumpGap) {
       // A "jump required" gap that a full-speed roll gets across in real physics is just a gap.
       const roll = { ...e.plan, jump: false, speed: C.movement.CONTROL_SPEED_CAP, aimX: e.plan.aimX + e.plan.launch.side * 20 };

@@ -39,7 +39,7 @@ function pump() {
       type: 'chunk',
       chunk: k,
       platforms: platforms.map((p) => ({ outline: p.outline, parts: p.parts, kind: p.kind, shortcut: p.shortcut, uid: p.uid })),
-      edges: gen.debug.edges.filter((e) => e.chunk === k).map((e) => ({ kind: e.kind, points: e.points, jump: e.jump, fromUid: e.fromUid, toUid: e.toUid })),
+      edges: gen.debug.edges.filter((e) => e.chunk === k).map((e) => ({ kind: e.kind, points: e.points, jump: e.jump, fromUid: e.fromUid, toUid: e.toUid, assist: e.assist })),
       guides: gen.debug.guides,
       withdrawn,
     });

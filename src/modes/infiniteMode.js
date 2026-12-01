@@ -22,7 +22,10 @@ import { Rng, hashSeed } from '../core/rng.js';
 import { InfiniteGenerator } from '../level/generator/infiniteGenerator.js';
 import { Platform } from '../platforms/platform.js';
 import { load, save } from '../core/storage.js';
-import { perkDepth, rollPerkChoices } from '../modifiers/perks.js';
+import { perkDepth, rollPerkChoices, guaranteeAssist } from '../modifiers/perks.js';
+import { activeAssists, playerHasAssist } from '../level/generator/assists.js';
+import { respawnAtCheckpoint } from '../items/useItems.js';
+import { newItem, upgradeItem } from '../items/definitions.js';
 
 const PERK_STREAM = 0x9e3779b1; // perk rolls: a separate seeded stream from level generation
 
@@ -34,6 +37,21 @@ export function getBestDepth() {
   return typeof d === 'number' ? d : null;
 }
 
+/** Give the player a perk option (modifier stack, new item, or item upgrade). */
+export function applyPerk(player, choice) {
+  if (choice.category === 'modifier') {
+    const have = player.modifiers.find((m) => m.def === choice.def);
+    if (have) have.stacks++;
+    else player.modifiers.push({ def: choice.def, stacks: 1 });
+  } else if (choice.category === 'item') {
+    // Replaces the held item (its upgrades, charges and placed checkpoint are lost).
+    player.detachRope();
+    player.item = newItem(choice.item, 1);
+  } else if (choice.category === 'upgrade' && player.item?.def === choice.item) {
+    upgradeItem(player.item);
+  }
+}
+
 export class InfiniteMode {
   /** @param {string|number} seed  @param {{worker?: boolean}} [opts] */
   constructor(seed, opts = {}) {
@@ -43,9 +61,9 @@ export class InfiniteMode {
     this.useWorker = opts.worker ?? typeof Worker !== 'undefined';
   }
 
-  /** Paused while a perk popup is open, or while waiting for a chunk. */
+  /** Paused while a perk popup is open, or while waiting for a chunk (or for what the next popup must know). */
   get paused() {
-    return !!this.pendingPerk || this.waiting;
+    return !!this.pendingPerk || this.waiting || this.waitingPerk;
   }
 
   setup(game) {
@@ -55,7 +73,14 @@ export class InfiniteMode {
     this.seedInt = seedInt;
     this.perkRng = new Rng((seedInt ^ PERK_STREAM) >>> 0);
     this.ready = new Map(); // chunk -> {platforms, withdrawn} produced, not yet in the world
-    this.loaded = new Map(); // chunk -> Platform[] in the world
+    this.loaded = new Map(); // chunk -> Platform[] in the world (placed platforms included)
+    // While a Checkpoint is planted: released chunks it would need again on a
+    // respawn (chunk -> {platforms, edges, placed}), and the checkpoint's chunk.
+    this.archive = new Map();
+    this.checkpointChunk = null;
+    // Assist gaps in the chunks received so far: [{chunk, y, ids}] (the perk guarantee).
+    this.assistGaps = [];
+    this.requested = -1; // chunks asked of the worker so far
     this.lastAdded = -1;
     this.released = -1;
     this.spawned = false;
@@ -64,6 +89,7 @@ export class InfiniteMode {
     game.loadLevel({ name: 'infinite', platforms: [], spawn: { x: 0, y: C.ball.BALL_RADIUS + 0.05 }, labels: [], debug: this.debug });
     game.spawnPlayer();
     game.player.modifiers = [];
+    game.player.item = null;
     this.resetRun();
     this.best = getBestDepth();
     // Restart on a seed played before: the opening chunks are already known.
@@ -84,6 +110,7 @@ export class InfiniteMode {
     this.nextPerkDepth = perkDepth(0);
     this.pendingPerk = null;
     this.perkEarned = false; // a milestone was passed; the perk comes on the next landing
+    this.waitingPerk = false; // the perk is due, but the chunks it must look at aren't generated yet
     this.choices = []; // picks made this run (for run recording later)
     this.newBest = false;
     this.usedDebug = false;
@@ -115,7 +142,8 @@ export class InfiniteMode {
     };
     // Up to the chunks the world will want once the opening chunks are in.
     const L = C.infinite.INFINITE_LOOKAHEAD_CHUNKS;
-    this.worker.postMessage({ type: 'init', seed: this.seed, config: deepCloneData(C), upTo: Math.max(this.lastAdded, L) + L + 1 });
+    this.requested = Math.max(this.lastAdded, L) + L + 1;
+    this.worker.postMessage({ type: 'init', seed: this.seed, config: deepCloneData(C), upTo: this.requested });
   }
 
   stopWorker() {
@@ -167,7 +195,10 @@ export class InfiniteMode {
     const opening = openings.get(this.seed);
     if (opening && k <= C.infinite.INFINITE_LOOKAHEAD_CHUNKS) opening.chunks.set(k, { platforms, edges, guides, withdrawn });
     this.ready.set(k, { platforms, withdrawn });
-    for (const e of edges) this.debug.edges.push({ ...e, chunk: k });
+    for (const e of edges) {
+      this.debug.edges.push({ ...e, chunk: k });
+      if (e.assist) this.assistGaps.push({ chunk: k, y: e.assist.y, ids: e.assist.ids });
+    }
     this.debug.guides = guides;
     this.debug.version++;
     if (this.waiting) this.fill(this.game);
@@ -180,7 +211,7 @@ export class InfiniteMode {
       while (performance.now() < end) {
         if (!this.task) {
           const next = this.produced + 1;
-          if (next > this.lastAdded + C.infinite.INFINITE_LOOKAHEAD_CHUNKS + 1) break;
+          if (next > this.wantChunk()) break;
           this.task = this.gen.produceChunk(next);
           this.taskChunk = next;
         }
@@ -193,6 +224,7 @@ export class InfiniteMode {
       }
     }
     if (this.waiting) this.fill(this.game);
+    if (this.waitingPerk && this.sectionKnown()) this.updatePerks(this.game.player);
   }
 
   // --- Streaming into the world ------------------------------------------------
@@ -211,6 +243,7 @@ export class InfiniteMode {
       if (!chunk && !this.useWorker) chunk = this.produceInline(k, false);
       if (!chunk) {
         this.waiting = true;
+        this.requestAhead(); // keep the worker going (it may only have been asked up to here)
         return;
       }
       this.ready.delete(k);
@@ -218,9 +251,66 @@ export class InfiniteMode {
       for (const p of chunk.platforms) game.level.addPlatform(p);
       this.loaded.set(k, chunk.platforms);
       this.lastAdded = k;
-      this.worker?.postMessage({ type: 'want', upTo: this.lastAdded + C.infinite.INFINITE_LOOKAHEAD_CHUNKS + 1 });
     }
+    this.requestAhead();
     this.waiting = !this.spawned;
+  }
+
+  /** How far ahead chunks must be produced: the world's lookahead, and what the next perk popup must know. */
+  wantChunk() {
+    return Math.max(this.lastAdded + C.infinite.INFINITE_LOOKAHEAD_CHUNKS + 1, this.guaranteeChunk());
+  }
+
+  requestAhead() {
+    if (!this.worker) return;
+    const want = this.wantChunk();
+    if (want <= this.requested) return;
+    this.requested = want;
+    this.worker.postMessage({ type: 'want', upTo: want });
+  }
+
+  // --- Guaranteed assist offer ------------------------------------------------
+
+  /**
+   * The depth the next perk popup answers for: up to the popup after it (plus
+   * a chunk, since perks are claimed on landing after the milestone).
+   */
+  perkSectionEnd() {
+    let idx = this.perkIndex + 1;
+    while (perkDepth(idx) <= this.maxDepth) idx++;
+    return perkDepth(idx) + C.world.CHUNK_HEIGHT;
+  }
+
+  /** Last chunk the next popup must know about (-1 when no assist gaps can be that deep). */
+  guaranteeChunk() {
+    const end = this.perkSectionEnd();
+    if (end < C.infinite.ASSIST_REQUIRED_START_DEPTH) return -1;
+    return Math.floor(end / C.world.CHUNK_HEIGHT) + 1;
+  }
+
+  /** Has every chunk up to guaranteeChunk() been produced? */
+  sectionKnown() {
+    const gc = this.guaranteeChunk();
+    for (let k = this.lastAdded + 1; k <= gc; k++) if (!this.ready.has(k)) return false;
+    return true;
+  }
+
+  /**
+   * Assists to guarantee in the next popup: among the assist gaps between here
+   * and perkSectionEnd() that the player can't clear with what they have, the
+   * assists that clear the most of them. [] if nothing is needed.
+   */
+  assistNeeds(player) {
+    const from = this.currentDepth(this.game) - 1;
+    const to = this.perkSectionEnd();
+    const open = this.assistGaps.filter((g) => -g.y >= from && -g.y <= to && !g.ids.some((id) => playerHasAssist(player, id)));
+    if (!open.length) return [];
+    const count = new Map();
+    for (const g of open) for (const id of g.ids) count.set(id, (count.get(id) ?? 0) + 1);
+    const best = Math.max(...count.values());
+    return activeAssists()
+      .map((a) => a.id)
+      .filter((id) => count.get(id) === best);
   }
 
   /**
@@ -241,10 +331,17 @@ export class InfiniteMode {
   release(game) {
     const drop = Math.floor(this.currentDepth(game) / C.world.CHUNK_HEIGHT) - C.infinite.INFINITE_RELEASE_CHUNKS;
     let changed = false;
+    const keepFrom = this.checkpointChunk === null ? Infinity : this.checkpointChunk - C.infinite.INFINITE_RELEASE_CHUNKS;
     while (this.released < drop - 1) {
       const k = ++this.released;
-      for (const p of this.loaded.get(k) ?? []) game.level.removePlatform(p);
+      const platforms = this.loaded.get(k) ?? [];
+      for (const p of platforms) game.level.removePlatform(p);
+      const placed = game.placed.filter((pl) => platforms.includes(pl.platform));
+      if (placed.length) game.placed = game.placed.filter((pl) => !placed.includes(pl));
+      // A respawn at the checkpoint will need this chunk again.
+      if (k >= keepFrom) this.archive.set(k, { platforms, edges: this.debug.edges.filter((e) => e.chunk === k), placed });
       this.loaded.delete(k);
+      this.assistGaps = this.assistGaps.filter((g) => g.chunk !== k || k >= keepFrom);
       this.worker?.postMessage({ type: 'release', above: k + 1 });
       if (!this.useWorker) this.gen?.releaseAbove(k + 1);
       changed = true;
@@ -253,6 +350,45 @@ export class InfiniteMode {
       this.debug.edges = this.debug.edges.filter((e) => e.chunk > this.released);
       this.debug.version++;
     }
+  }
+
+  // --- Items ---------------------------------------------------------------
+
+  chunkOfY(y) {
+    return Math.max(0, Math.floor(-y / C.world.CHUNK_HEIGHT));
+  }
+
+  /** A placed platform belongs to the chunk it's in (released with it). */
+  onPlatformPlaced(_game, platform) {
+    const k = this.chunkOfY(platform.bounds.maxY);
+    if (!this.loaded.has(k)) this.loaded.set(k, []);
+    this.loaded.get(k).push(platform);
+  }
+
+  onPlatformRemoved(_game, platform) {
+    for (const [k, list] of this.loaded) if (list.includes(platform)) this.loaded.set(k, list.filter((p) => p !== platform));
+  }
+
+  onCheckpointPlaced(_game, cp) {
+    this.checkpointChunk = this.chunkOfY(cp.y);
+    const keepFrom = this.checkpointChunk - C.infinite.INFINITE_RELEASE_CHUNKS;
+    for (const k of [...this.archive.keys()]) if (k < keepFrom) this.archive.delete(k);
+  }
+
+  /** Respawning at the checkpoint: bring back the chunks released since. */
+  beforeCheckpointRespawn(game, cp) {
+    const from = Math.max(0, this.chunkOfY(cp.y) - C.infinite.INFINITE_RELEASE_CHUNKS);
+    for (let k = this.released; k >= from; k--) {
+      const a = this.archive.get(k);
+      if (!a) continue;
+      for (const p of a.platforms) game.level.addPlatform(p);
+      game.placed.push(...a.placed);
+      this.loaded.set(k, a.platforms);
+      this.debug.edges.push(...a.edges);
+      this.archive.delete(k);
+    }
+    this.released = Math.min(this.released, from - 1);
+    this.debug.version++;
   }
 
   currentDepth(game) {
@@ -264,6 +400,11 @@ export class InfiniteMode {
   tick(game, _frame) {
     const player = game.player;
     if (player.flying) this.usedDebug = true;
+    // No planted checkpoint any more (used up, or the item was replaced): nothing to keep.
+    if (this.checkpointChunk !== null && !player.item?.checkpoint) {
+      this.checkpointChunk = null;
+      this.archive.clear();
+    }
     this.fill(game);
     this.release(game);
     if (player.dead || this.over) return;
@@ -281,9 +422,21 @@ export class InfiniteMode {
     if (this.pendingPerk) return;
     if (!this.perkEarned && this.maxDepth >= this.nextPerkDepth) this.perkEarned = true;
     if (!this.perkEarned || !player.grounded || player.dead || player.flying) return;
+    // The popup guarantees a way past the assist gaps before the next one, so
+    // it must know them: wait (paused) until those chunks are generated.
+    if (!this.sectionKnown()) {
+      if (this.useWorker) {
+        this.waitingPerk = true;
+        this.requestAhead();
+        return;
+      }
+      for (let k = Math.max(this.produced, this.lastAdded) + 1; k <= this.guaranteeChunk(); k++) this.produceInline(k);
+    }
+    this.waitingPerk = false;
     this.perkEarned = false;
     const owned = new Map(player.modifiers.map((m) => [m.def.id, m.stacks]));
-    const choices = rollPerkChoices(this.perkRng, owned);
+    let choices = rollPerkChoices(this.perkRng, owned, player.item);
+    choices = guaranteeAssist(this.perkRng, choices, owned, player.item, this.assistNeeds(player));
     if (choices.length) this.pendingPerk = choices;
     else this.advancePerk(); // everything maxed out
   }
@@ -299,11 +452,8 @@ export class InfiniteMode {
   choosePerk(game, i) {
     const choice = this.pendingPerk?.[i];
     if (!choice) return;
-    const mods = game.player.modifiers;
-    const have = mods.find((m) => m.def === choice.def);
-    if (have) have.stacks++;
-    else mods.push({ def: choice.def, stacks: 1 });
-    this.choices.push({ depth: this.nextPerkDepth, id: choice.def.id });
+    applyPerk(game.player, choice);
+    this.choices.push({ depth: this.nextPerkDepth, category: choice.category, id: (choice.def ?? choice.item).id });
     this.pendingPerk = null;
     this.advancePerk();
   }
@@ -312,9 +462,13 @@ export class InfiniteMode {
     return this.over ? this.maxDepth : this.currentDepth(game);
   }
 
-  /** Death ends the run: record the depth, show the results (R = new run). */
-  afterDeath(_game) {
+  /**
+   * Death: respawn at a planted Checkpoint with respawns left; otherwise the
+   * run ends (record the depth, show the results; R = new run).
+   */
+  afterDeath(game) {
     if (this.over) return;
+    if (respawnAtCheckpoint(game)) return;
     this.over = true;
     if (!this.usedDebug && (this.best === null || this.maxDepth > this.best)) {
       this.best = this.maxDepth;

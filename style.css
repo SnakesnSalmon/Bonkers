@@ -843,3 +843,66 @@ body.touch-ui .hud-hint {
   color: rgba(230, 233, 255, 0.8);
   text-shadow: 0 1px 0 #000;
 }
+
+/* ------------------------------------------------- Items (Milestone 6) */
+.hud-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  max-width: 260px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(255, 211, 107, 0.35);
+  font: 13px system-ui, sans-serif;
+}
+.hud-item[hidden] {
+  display: none;
+}
+.hud-item-icon {
+  font-size: 18px;
+}
+.hud-item-name {
+  font-weight: 700;
+}
+.hud-item-name small {
+  font-weight: 600;
+  opacity: 0.7;
+}
+.hud-item-uses b {
+  font-family: ui-monospace, Consolas, monospace;
+}
+.hud-item-state {
+  width: 100%;
+  font-size: 11px;
+  opacity: 0.65;
+}
+.hud-item-state.cooling {
+  color: #ffc46b;
+  opacity: 0.9;
+}
+.perk-warn {
+  font-size: 12px;
+  color: #ffb36b;
+}
+.perk-assist-tag {
+  font: 700 11px system-ui, sans-serif;
+  color: #7dffb0;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.perk-card.perk-item .perk-rarity,
+.perk-card.perk-upgrade .perk-rarity {
+  color: #ffd36b;
+}
+.pm-stacks .pm-level {
+  width: auto;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.pm-noitem {
+  justify-content: flex-start;
+  padding: 6px 0 0;
+}

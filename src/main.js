@@ -220,6 +220,9 @@ function runGame() {
     const st = game.player.stats;
     if (touch.buttons.get('down').hidden === !!st.groundPound) touch.setButtonVisible('down', !!st.groundPound);
     if (touch.buttons.get('brake').hidden === !!st.airBrake) touch.setButtonVisible('brake', !!st.airBrake);
+    // The item button is dimmed while no item is held.
+    const hasItem = !!game.player.item;
+    if (touch.buttons.get('item').classList.contains('disabled') === hasItem) touch.setButtonEnabled('item', hasItem);
     audio.update(dangerLevel(game.player));
     requestAnimationFrame(frame);
   }

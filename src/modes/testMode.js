@@ -10,6 +10,7 @@
  */
 import { CONFIG as C } from '../config.js';
 import { buildTestLevel } from '../level/testLevel.js';
+import { clearItemPlacements, respawnAtCheckpoint } from '../items/useItems.js';
 
 export class TestMode {
   constructor() {
@@ -31,11 +32,13 @@ export class TestMode {
   }
 
   restart(game) {
+    clearItemPlacements(game);
     game.player.respawn(game.level.spawn);
   }
 
-  /** Called DEATH_RESTART_DELAY after a death. Infinite mode will respawn at a checkpoint instead. */
+  /** Called DEATH_RESTART_DELAY after a death: full restart, or a respawn at a planted Checkpoint. */
   afterDeath(game) {
+    if (respawnAtCheckpoint(game)) return;
     this.restart(game);
   }
 }

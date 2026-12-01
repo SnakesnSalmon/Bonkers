@@ -112,6 +112,11 @@ export class Renderer {
       else this.drawPlatform(platform, view, W);
     }
     if (C.debug.DEBUG_SHOW_WRAP_SEAM) this.drawSeams(view, W);
+    // Items: the planted checkpoint, the rope.
+    const cp = player.item?.checkpoint;
+    if (cp) this.drawCheckpoint(cp, view, W);
+    const anchor = player.ropeAnchor;
+    if (anchor && !player.dead) this.drawRope(bx, by, anchor.x, anchor.y, view, W);
     // Generator overlay (G): cheap cached shapes, drawn straight onto this
     // canvas (a separate full-screen layer cost more to composite than the lines).
     if (C.debug.DEBUG_SHOW_PATHS && game.level.debug) this.drawPathDebug(ctx, game.level.debug, view, W);
@@ -132,6 +137,7 @@ export class Renderer {
     // Screen space: labels (upright) and the death flash.
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawLabels(game.level.labels, view, W);
+    if (cp) this.drawLabels([{ x: cp.x, y: cp.y + 3.2, text: `${player.item.charges} respawn${player.item.charges === 1 ? '' : 's'}` }], view, W, C.items.CHECKPOINT_COLOR);
     if (this.sense && !player.dead) this.drawSenseLabel(this.sense);
     if (player.dead) drawDeathFlash(ctx, deathT, this.width, this.height);
   }
@@ -202,7 +208,7 @@ export class Renderer {
     for (let k = kMin; k <= kMax; k++) {
       ctx.save();
       ctx.translate(k * W, 0);
-      ctx.fillStyle = this.col(C.render.PLATFORM_FILL);
+      ctx.fillStyle = this.col(platform.kind === 'placed' ? C.items.PLACED_PLATFORM_COLOR : C.render.PLATFORM_FILL);
       ctx.fill(paths.fill);
       if (platform.shortcut) {
         ctx.fillStyle = this.col(C.shortcuts.SHORTCUT_TINT);
@@ -246,7 +252,7 @@ export class Renderer {
   /**
    * Generator debug overlay (toggle with G): path guide lines (one color per
    * path, translucent) and the validated trajectories (white = main, cyan =
-   * side-by-side, yellow = merge, orange = shortcut, green = into the goal;
+   * side-by-side, yellow = merge, orange = shortcut, green = into the goal, magenta = assist gap;
    * thicker = needs a jump).
    *
    * Built once per stage into a few Path2D shapes per height band and style,
@@ -329,7 +335,8 @@ export class Renderer {
       add(seg, color, width);
     };
     for (const g of debug.guides) addSplit(g.points, guideColors[g.id % guideColors.length] + '99', 3);
-    for (const e of debug.edges) add(e.points, edgeColor[e.kind] ?? '#fff', e.jump ? 3 : 1.5);
+    // Assist gaps (Infinite, deep): magenta, thick.
+    for (const e of debug.edges) add(e.points, e.assist ? '#ff6bd5' : (edgeColor[e.kind] ?? '#fff'), e.assist ? 3.5 : e.jump ? 3 : 1.5);
     this.pathDebugCache = [...bands.values()].map((b) => ({ ...b, layers: [...b.layers.values()] }));
     this.pathDebugFor = debug;
     this.pathDebugW = W;
@@ -429,6 +436,49 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** Checkpoint: a small flag on a pole, at every wrapped copy in view. */
+  drawCheckpoint(cp, view, W) {
+    if (cp.y < view.bottom - 4 || cp.y > view.top + 4) return;
+    const { ctx } = this;
+    const base = cp.y - C.ball.BALL_RADIUS;
+    for (let k = Math.ceil((view.left - 2 - cp.x) / W); k <= Math.floor((view.right + 2 - cp.x) / W); k++) {
+      const x = cp.x + k * W;
+      ctx.lineWidth = 0.12;
+      ctx.strokeStyle = this.col('#d8dcef');
+      ctx.beginPath();
+      ctx.moveTo(x, base);
+      ctx.lineTo(x, base + 2.6);
+      ctx.stroke();
+      ctx.fillStyle = this.col(C.items.CHECKPOINT_COLOR);
+      ctx.beginPath();
+      ctx.moveTo(x, base + 2.6);
+      ctx.lineTo(x + 1.3, base + 2.2);
+      ctx.lineTo(x, base + 1.8);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  /** Rope: a line from the ball to its anchor (same wrap frame as the ball). */
+  drawRope(bx, by, ax, ay, view, W) {
+    const { ctx } = this;
+    ctx.lineWidth = 0.1;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = this.col(C.items.ROPE_COLOR);
+    const lo = Math.min(bx, ax);
+    const hi = Math.max(bx, ax);
+    for (let k = Math.ceil((view.left - hi) / W); k <= Math.floor((view.right - lo) / W); k++) {
+      ctx.beginPath();
+      ctx.moveTo(bx + k * W, by);
+      ctx.lineTo(ax + k * W, ay);
+      ctx.stroke();
+      ctx.fillStyle = this.col(C.items.ROPE_COLOR);
+      ctx.beginPath();
+      ctx.arc(ax + k * W, ay, 0.18, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   drawBallCopies(bx, by, angle, player, color, view, W) {
     const r = player.radius;
     const kMin = Math.ceil((view.left - r - bx) / W);
@@ -448,13 +498,13 @@ export class Renderer {
     ctx.stroke();
   }
 
-  drawLabels(labels, view, W) {
+  drawLabels(labels, view, W, color = C.render.LABEL_COLOR) {
     if (!labels.length) return;
-    const { ctx, camera, ppu } = this;
+    const { ctx, ppu } = this;
     ctx.font = `600 ${Math.max(9, C.render.LABEL_SIZE * ppu)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = this.col(C.render.LABEL_COLOR);
+    ctx.fillStyle = this.col(color);
     const pad = 20; // world units: generous half-width allowance for a label's text
     for (const label of labels) {
       if (label.y < view.bottom - 2 || label.y > view.top + 2) continue;

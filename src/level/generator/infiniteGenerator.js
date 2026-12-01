@@ -49,6 +49,23 @@ export class InfiniteGenerator extends StageGenerator {
     return this.difficulty(y);
   }
 
+  /** 0 above ASSIST_REQUIRED_START_DEPTH, then ramping up toward 1. */
+  assistT(y) {
+    const I = C.infinite;
+    const past = -y - I.ASSIST_REQUIRED_START_DEPTH;
+    return past < 0 ? -1 : 1 - Math.exp(-past / I.ASSIST_RAMP_SCALE);
+  }
+  assistChance(y) {
+    const t = this.assistT(y);
+    const I = C.infinite;
+    return t < 0 ? 0 : I.ASSIST_GAP_CHANCE_START + (I.ASSIST_GAP_CHANCE_MAX - I.ASSIST_GAP_CHANCE_START) * t;
+  }
+  assistMargin(y) {
+    const t = Math.max(0, this.assistT(y));
+    const I = C.infinite;
+    return I.ASSIST_MIN_MARGIN + (I.MAX_FAIRNESS_MARGIN - I.ASSIST_MIN_MARGIN) * t;
+  }
+
   // --- Streaming -----------------------------------------------------------
 
   /** Start platform + starting paths. Call once before producing chunks. */
@@ -262,7 +279,21 @@ export class InfiniteGenerator extends StageGenerator {
     for (const e of this.edges) {
       if ((this.chunkOf(e.from) !== k && !e.lateDebug) || !e.to.platform) continue;
       e.lateDebug = false;
-      this.debug.edges.push({ kind: e.kind, points: e.points, jump: e.jump, jumpGap: !!e.jumpGap, plan: e.plan, margin: e.margin, from: e.from.platform, to: e.to.platform, fromUid: e.from.id, toUid: e.to.id, chunk: k });
+      this.debug.edges.push({
+        kind: e.kind,
+        points: e.points,
+        jump: e.jump,
+        jumpGap: !!e.jumpGap,
+        plan: e.plan,
+        margin: e.margin,
+        from: e.from.platform,
+        to: e.to.platform,
+        fromUid: e.from.id,
+        toUid: e.to.id,
+        chunk: k,
+        // Assist gap: the assists that clear it (for the perk guarantee and the overlay).
+        assist: e.assist ? { kind: e.assist.kind, margin: e.assist.margin, ids: e.assist.ways.map((w) => w.id), y: e.plan.launch.y } : null,
+      });
     }
     const withdrawn = this.withdrawn;
     this.withdrawn = [];

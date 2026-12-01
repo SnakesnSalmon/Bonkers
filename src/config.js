@@ -248,6 +248,12 @@ export const CONFIG = {
     FAIRNESS_SPEED_SAMPLES: 6, // exit speeds tried per transition
     MAX_BACKTRACKS: 8, // times a stuck path may remove its last platform and retry
     MAX_REGENERATIONS: 4, // whole-stage retries (with derived seeds) if validation fails
+    // Assist checks (Infinite assist gaps, Milestone 6): exit speeds tried, when
+    // to act (fractions of the time to reach the target's height), and when to
+    // let go of the rope (seconds after attaching; sliding off is also tried).
+    ASSIST_SPEED_SAMPLES: 3,
+    ASSIST_ACTION_FRACTIONS: [0.3, 0.55, 0.75, 0.9],
+    ASSIST_ROPE_RELEASES: [0.4, 0.8, 1.2],
   },
 
   // ===================================================================
@@ -261,6 +267,16 @@ export const CONFIG = {
     ASSIST_GAP_CHANCE_MAX: 0.3,
     MAX_FAIRNESS_MARGIN: 1.4,
     ASSIST_MIN_SOLUTIONS: 2,
+    // (added) Assist gaps: the fairness they need starts at ASSIST_MIN_MARGIN at
+    // ASSIST_REQUIRED_START_DEPTH and grows toward MAX_FAIRNESS_MARGIN (chance:
+    // ASSIST_GAP_CHANCE_START toward _MAX) over ASSIST_RAMP_SCALE depth units.
+    ASSIST_MIN_MARGIN: 1.1,
+    ASSIST_RAMP_SCALE: 3000,
+    // (added) Assists that may clear an assist gap (modifier or item ids; each
+    // is checked at its base level: 1 stack / item level 1).
+    ASSIST_TYPES: ['springLegs', 'reinforcedShell', 'airSteering', 'overdrive', 'doubleJump', 'airBrake', 'platform', 'rope'],
+    // (added) Share of assist gaps that are long drops (the rest are wide gaps).
+    ASSIST_DROP_SHARE: 0.5,
     // (added) Streaming: chunks are generated ahead in small time slices and
     // added to the world this many chunks below the ball.
     INFINITE_LOOKAHEAD_CHUNKS: 2,
@@ -283,6 +299,9 @@ export const CONFIG = {
     PERK_CATEGORY_WEIGHTS: { modifier: 0.6, item: 0.25, upgrade: 0.15 },
     MODIFIER_MAX_STACK: 3,
     RARITY_WEIGHTS: { common: 1.0, rare: 0.35, ultraRare: 0.05 },
+    // (added) Rarity of items (the spec gives none): weights for picking WHICH
+    // item an item card offers, and its card border.
+    ITEM_RARITY: { checkpoint: 'common', platform: 'common', rope: 'common' },
     MODIFIER_RARITY: {
       // Ball
       heavyweight: 'common',
@@ -357,6 +376,13 @@ export const CONFIG = {
     ROPE_JUMP_VELOCITY: 14,
     ROPE_COOLDOWN: 1,
     ROPE_MISS_COOLDOWN: 0.5,
+    // (added)
+    ROPE_AIM_RAYS: 17, // rays cast across the aim cone to find the nearest surface
+    PLACED_PLATFORM_GAP: 0.02, // the placed platform's top is this far below the ball
+    CHECKPOINT_MOVABLE: true, // pressing the item key again on the ground moves the checkpoint (keeps its respawns)
+    PLACED_PLATFORM_COLOR: '#4f8a7a', // placed platforms (render)
+    CHECKPOINT_COLOR: '#ffd36b', // checkpoint flag (render)
+    ROPE_COLOR: '#e8d9b0', // rope line (render)
   },
 
   // ===================================================================

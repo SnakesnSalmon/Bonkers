@@ -6,7 +6,7 @@
  * Tick order (deterministic):
  *   1. meta actions (restart)
  *   2. platform logic (moving platforms later)
- *   3. player input -> forces/jumps            (skipped while dead)
+ *   3. items (use key), then player input -> forces/jumps   (skipped while dead)
  *   4. physics step (FIXED_TIMESTEP)           (impacts are checked inside it)
  *   5. player contacts/ground state + wrap     (skipped while dead)
  *   6. death: a lethal impact kills the ball; DEATH_RESTART_DELAY later the
@@ -19,6 +19,7 @@ import { CONFIG as C } from '../config.js';
 import { createPhysicsWorld, stepPhysics } from '../physics/world.js';
 import { Level } from '../level/level.js';
 import { Player } from '../player/player.js';
+import { updateItems } from '../items/useItems.js';
 
 export class Game {
   /**
@@ -35,11 +36,15 @@ export class Game {
     this.deathTick = -1; // tick of the most recent death
     this.deathTimer = 0; // seconds left before the mode's afterDeath()
     this.ballColor = C.player.BALL_COLOR_OPTIONS[0];
+    /** Platforms made with the Placeable Platform item: [{platform, expireTick}] */
+    this.placed = [];
     mode.setup(this);
   }
 
   loadLevel(def) {
     if (this.level) this.level.destroy();
+    this.player?.detachRope?.();
+    this.placed = [];
     this.level = new Level(this.world, def);
   }
 
@@ -64,7 +69,10 @@ export class Game {
     const player = this.player;
     this.level.update(dt);
 
-    if (!player.dead) player.preStep(frame, dt);
+    if (!player.dead) {
+      updateItems(this, frame, dt); // before the player's own input: a rope jump or a placed platform acts this tick
+      player.preStep(frame, dt);
+    }
     stepPhysics(this.world, dt);
     if (!player.dead) {
       player.postStep(dt);

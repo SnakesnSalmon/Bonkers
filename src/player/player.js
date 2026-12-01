@@ -27,7 +27,7 @@
  * ramps and walls the impact is also capped at the fall speed, so they only
  * ever ease an impact; ceilings use the plain rule (see config, death section).
  */
-import { Vec2, Circle } from '../../vendor/planck.mjs';
+import { Vec2, Circle, RopeJoint } from '../../vendor/planck.mjs';
 import { CONFIG as C } from '../config.js';
 import { computePlayerStats } from '../modifiers/stats.js';
 import { forEachTouchingContact } from '../physics/world.js';
@@ -44,6 +44,10 @@ export class Player {
     this.world = world;
     /** Owned modifiers, Milestone 5: [{ def, stacks }] */
     this.modifiers = [];
+    /** Held item, Milestone 6: { def, level, charges, checkpoint } or null (see items/definitions.js) */
+    this.item = null;
+    /** Attached rope: { anchor (static body), joint, length, maxLength, platform } or null */
+    this.rope = null;
     this.body = world.createBody({
       type: 'dynamic',
       position: new Vec2(spawn.x, spawn.y),
@@ -94,8 +98,9 @@ export class Player {
     this.prevJumpInput = false;
     this.prevDownInput = false;
     this.prevBrakeInput = false;
+    this.prevItemInput = false;
     this.airJumpsLeft = 0; // Double Jump: refilled on landing
-    this.cooldowns = { groundPound: 0, airBrake: 0 }; // seconds left
+    this.cooldowns = { groundPound: 0, airBrake: 0, rope: 0 }; // seconds left
     this.contactCount = 0;
     const p = this.body.getPosition();
     this.prevX = p.x;
@@ -106,6 +111,7 @@ export class Player {
   /** Teleport to a point at rest (restart / respawn). */
   respawn(spawn) {
     if (this.flying) this.setFlying(false);
+    this.detachRope();
     this.body.setTransform(new Vec2(spawn.x, spawn.y), 0);
     this.body.setLinearVelocity(new Vec2(0, 0));
     this.body.setAngularVelocity(0);
@@ -123,6 +129,7 @@ export class Player {
    * until the next respawn. The death effect is drawn from deathInfo.
    */
   die() {
+    this.detachRope();
     this.dead = true;
     this.deathInfo = this.pendingDeath;
     this.pendingDeath = null;
@@ -197,6 +204,7 @@ export class Player {
    */
   setFlying(on) {
     if (this.dead || on === !!this.flying) return;
+    this.detachRope();
     this.flying = on;
     this.fixture.setSensor(on);
     this.body.setGravityScale(on ? 0 : 1);
@@ -252,9 +260,17 @@ export class Player {
     this.prevJumpInput = frame.jump;
     if (jumpPressed) this.jumpBufferTimer = s.jumpBufferTime;
 
-    // Left/right control.
+    // Left/right control. On a rope in mid-air, left/right pumps the swing instead.
     const dir = (frame.right ? 1 : 0) - (frame.left ? 1 : 0);
-    if (dir !== 0) this.applyControl(dir, s, dt);
+    let ropeJumped = false;
+    if (this.rope) {
+      if (jumpPressed) {
+        this.ropeJump(dir, s);
+        ropeJumped = true;
+      } else this.updateRope(dir, dt);
+    }
+    const swinging = this.rope && !this.grounded;
+    if (dir !== 0 && !swinging) this.applyControl(dir, s, dt);
 
     // Rolling resistance (ground only).
     if (this.grounded && s.rollingDamping > 0) this.applyRollingDamping(s, dt);
@@ -263,7 +279,7 @@ export class Player {
     // Otherwise, in mid-air, a fresh press uses an air jump (Double Jump).
     const canJump = (this.grounded || this.coyoteTimer > 0) && this.groundLockout <= 0;
     if (this.jumpBufferTimer > 0 && canJump) this.startJump(s);
-    else if (jumpPressed && !this.grounded && this.airJumpsLeft > 0) this.airJump(s);
+    else if (jumpPressed && !ropeJumped && !this.grounded && this.airJumpsLeft > 0) this.airJump(s);
     if (this.jumpActive) this.updateVariableJump(frame.jump, s, dt);
 
     this.updateAbilities(frame, s, dt);
@@ -309,6 +325,119 @@ export class Player {
       this.body.setLinearVelocity(new Vec2(v.x * s.airBrakeMult, v.y * s.airBrakeMult));
       cd.airBrake = s.airBrakeCooldown;
     }
+  }
+
+  // ------------------------------------------------------------------
+  // Rope (item)
+  // ------------------------------------------------------------------
+
+  /**
+   * Attach to a surface point: the velocity along the rope is removed and the
+   * rest multiplied by ROPE_ATTACH_SPEED_MULT. A rope joint (max length only:
+   * the rope can go slack) holds the ball to a static anchor body. Rope jerks
+   * create no contacts, so they never kill.
+   */
+  attachRope(hit, maxLength) {
+    this.detachRope();
+    const p = this.body.getPosition();
+    const dx = p.x - hit.x;
+    const dy = p.y - hit.y;
+    const d = Math.hypot(dx, dy) || 1e-6;
+    const ux = dx / d;
+    const uy = dy / d;
+    const v = this.body.getLinearVelocity();
+    const vr = v.x * ux + v.y * uy;
+    const k = C.items.ROPE_ATTACH_SPEED_MULT;
+    this.body.setLinearVelocity(new Vec2((v.x - ux * vr) * k, (v.y - uy * vr) * k));
+    const anchor = this.world.createBody({ type: 'static', position: new Vec2(hit.x, hit.y) });
+    const joint = this.world.createJoint(
+      new RopeJoint({ maxLength: d, localAnchorA: new Vec2(0, 0), localAnchorB: new Vec2(0, 0) }, anchor, this.body),
+    );
+    this.rope = { anchor, joint, length: d, maxLength, platform: hit.platform };
+    this.jumpActive = false;
+  }
+
+  detachRope() {
+    if (!this.rope) return;
+    this.world.destroyJoint(this.rope.joint);
+    this.world.destroyBody(this.rope.anchor);
+    this.rope = null;
+  }
+
+  /** Anchor point of the attached rope, in the ball's wrap frame. */
+  get ropeAnchor() {
+    return this.rope ? this.rope.anchor.getPosition() : null;
+  }
+
+  /**
+   * Per tick on the rope: slide down at ROPE_SLIDE_SPEED (the rope's max length
+   * grows); at the end of the rope, slide off (velocity kept). In mid-air,
+   * left/right pumps the swing at ROPE_SWING_CONTROL along the swing direction.
+   */
+  updateRope(dir, dt) {
+    const r = this.rope;
+    r.length = Math.min(r.maxLength, r.length + C.items.ROPE_SLIDE_SPEED * dt);
+    if (r.length >= r.maxLength - 1e-9) {
+      this.detachRope();
+      return;
+    }
+    r.joint.setMaxLength(r.length);
+    if (dir === 0 || this.grounded) return;
+    const p = this.body.getPosition();
+    const a = r.anchor.getPosition();
+    const dx = p.x - a.x;
+    const dy = p.y - a.y;
+    const d = Math.hypot(dx, dy) || 1;
+    // Tangent (perpendicular to the rope), pointing the way the input pushes.
+    let tx = -dy / d;
+    let ty = dx / d;
+    if (tx * dir < 0) {
+      tx = -tx;
+      ty = -ty;
+    }
+    const acc = C.items.ROPE_SWING_CONTROL;
+    this.applyAcceleration(tx * acc, ty * acc);
+  }
+
+  /**
+   * Jump off the rope: ROPE_JUMP_VELOCITY along the swing direction blended
+   * with straight up (JUMP_NORMAL_BLEND weighs the swing direction, like the
+   * surface normal in a ground jump). Velocity already going that way is kept.
+   */
+  ropeJump(dir, s) {
+    const p = this.body.getPosition();
+    const a = this.rope.anchor.getPosition();
+    const v = this.body.getLinearVelocity();
+    const d = Math.hypot(p.x - a.x, p.y - a.y) || 1;
+    const ux = (p.x - a.x) / d;
+    const uy = (p.y - a.y) / d;
+    const vr = v.x * ux + v.y * uy;
+    let sx = v.x - ux * vr;
+    let sy = v.y - uy * vr;
+    const sl = Math.hypot(sx, sy);
+    if (sl > 0.5) {
+      sx /= sl;
+      sy /= sl;
+    } else {
+      // Hanging still: jump the way the player is pressing (or straight up).
+      sx = dir;
+      sy = 0;
+    }
+    const b = s.jumpNormalBlend;
+    let jx = sx * b;
+    let jy = sy * b + (1 - b);
+    const len = Math.hypot(jx, jy) || 1;
+    jx /= len;
+    jy /= len;
+    const along = v.x * jx + v.y * jy;
+    const dv = Math.max(along, 0) + C.items.ROPE_JUMP_VELOCITY - along;
+    this.detachRope();
+    this.body.setLinearVelocity(new Vec2(v.x + jx * dv, v.y + jy * dv));
+    this.jumpBufferTimer = 0;
+    this.jumpActive = false;
+    this.groundLockout = s.jumpGroundLockout;
+    this.grounded = false;
+    this.jumpCount++;
   }
 
   postStep(_dt) {
@@ -482,6 +611,11 @@ export class Player {
     const wx = wrapX(x);
     if (wx === x) return;
     this.body.setPosition(new Vec2(wx, y));
+    if (this.rope) {
+      // The rope's anchor moves with the ball to the wrapped copy of the stage.
+      const a = this.rope.anchor.getPosition();
+      this.rope.anchor.setPosition(new Vec2(a.x + wx - x, a.y));
+    }
     this.prevX += wx - x; // shift the previous pose too, so render interpolation stays continuous
     // Register contacts with the ghost bodies now, not one step late.
     this.world.findNewContacts();

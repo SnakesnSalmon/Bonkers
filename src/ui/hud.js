@@ -32,6 +32,7 @@ export class Hud {
         <div class="hud-title">Bonkers <span></span></div>
         <div class="hud-stats"><span class="hud-deaths">Deaths 0</span></div>
         <div class="hud-mods"></div>
+        <div class="hud-item" hidden></div>
         <pre class="hud-debug"></pre>
       </div>
       <div class="hud-timer" hidden>
@@ -49,7 +50,7 @@ export class Hud {
       <div class="hud-map-hint" hidden>MAP VIEW: scroll or drag to look around (Shift+scroll: sideways) · M to return</div>
       <div class="hud-goal" hidden>GOAL!<div class="hud-goal-time"></div><small>R retry · N new stage · Esc menu</small></div>
       <div class="hud-over" hidden>RUN OVER<div class="hud-over-depth"></div><small>R new run (same seed) · N new seed · Esc menu</small></div>
-      <div class="hud-hint">A/D move · Space jump (hold = higher) · R restart · Esc menu · M map · G paths · F fly · P perks · \` tuning</div>
+      <div class="hud-hint">A/D move · Space jump (hold = higher) · E item · R restart · Esc menu · M map · G paths · F fly · P perks · \` tuning</div>
     `;
     parent.appendChild(this.root);
     const $ = (sel) => this.root.querySelector(sel);
@@ -61,6 +62,7 @@ export class Hud {
     this.overEl = $('.hud-over');
     this.overDepthEl = $('.hud-over-depth');
     this.modsEl = $('.hud-mods');
+    this.itemEl = $('.hud-item');
     this.mapHintEl = $('.hud-map-hint');
     this.waitEl = $('.hud-wait');
     this.perkReadyEl = $('.hud-perk-ready');
@@ -108,7 +110,7 @@ export class Hud {
       this.set(this.timeEl, 'time', `${Math.floor(mode.depth(game))}`);
       this.set(this.bestEl, 'best', `depth · best ${mode.best == null ? '–' : Math.floor(mode.best)}`);
       // Infinite: waiting for the generator (start, restart, or extreme speed).
-      const waiting = !!mode.waiting;
+      const waiting = !!mode.waiting || !!mode.waitingPerk;
       if (waiting === this.waitEl.hidden) this.waitEl.hidden = !waiting;
       const earned = !!mode.perkEarned && !mode.over;
       if (earned === this.perkReadyEl.hidden) this.perkReadyEl.hidden = !earned;
@@ -119,6 +121,7 @@ export class Hud {
       }
     }
     this.updateModifiers(game.player);
+    this.updateItem(game.player);
     if (timed) {
       this.set(this.timeEl, 'time', formatTime(mode.time(game)));
       this.set(this.bestEl, 'best', `Best ${formatTime(mode.best)}`);
@@ -173,6 +176,32 @@ export class Hud {
         return `<span class="hud-mod${left ? ' cooling' : ''}" title="${m.def.name}: ${m.def.describe(m.stacks)}">${m.def.icon}${m.stacks > 1 ? `<b>×${m.stacks}</b>` : ''}${keyHint ? `<i>${left || keyHint}</i>` : ''}</span>`;
       })
       .join('');
+  }
+
+  /** Held item: icon, name + level, charges/respawns, and its state (planted, on the rope, cooldown). */
+  updateItem(player) {
+    const it = player.item;
+    let key = '';
+    let html = '';
+    if (it) {
+      const cd = player.cooldowns?.rope ?? 0;
+      let state;
+      if (it.def.id === 'checkpoint') state = it.checkpoint ? 'planted' : 'E on the ground to plant';
+      else if (it.def.id === 'rope') state = player.rope ? 'attached · jump to let go' : cd > 0 ? `${cd.toFixed(1)} s` : 'E to fire';
+      else state = 'E to place';
+      const cooling = it.def.id === 'rope' && cd > 0 && !player.rope;
+      const uses = it.charges !== null && it.def.usesLabel ? `<span class="hud-item-uses"><b>×${it.charges}</b> ${it.def.usesLabel}</span>` : '';
+      key = `${it.def.id}|${it.level}|${it.charges}|${state}`;
+      html =
+        `<span class="hud-item-icon">${it.def.icon}</span>` +
+        `<span class="hud-item-name">${it.def.name} <small>Lv ${it.level}</small></span>` +
+        uses +
+        `<span class="hud-item-state${cooling ? ' cooling' : ''}">${state}</span>`;
+    }
+    if (this.shown.item === key) return;
+    this.shown.item = key;
+    this.itemEl.hidden = !it;
+    this.itemEl.innerHTML = html;
   }
 
   updateDebug(game) {

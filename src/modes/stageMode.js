@@ -11,6 +11,7 @@
  *    stage each day.
  */
 import { CONFIG as C } from '../config.js';
+import { clearItemPlacements, respawnAtCheckpoint } from '../items/useItems.js';
 import { generateStage } from '../level/generator/stageGenerator.js';
 import { getBestTime, recordTime } from '../core/storage.js';
 
@@ -64,8 +65,8 @@ export class StageMode {
         if (this.newBest) this.best = t;
       }
     }
-    // Stage has no perks: any modifier came from the debug perk menu.
-    if (player.flying || player.modifiers.length) this.usedDebug = true;
+    // Stage has no perks: any modifier or item came from the debug perk menu.
+    if (player.flying || player.modifiers.length || player.item) this.usedDebug = true;
     if (player.position.y < game.level.bottomY - C.debug.TEST_RESPAWN_FALL_MARGIN) this.restart(game);
   }
 
@@ -84,10 +85,13 @@ export class StageMode {
   restart(game) {
     this.resetRun();
     this.usedDebug = false;
+    clearItemPlacements(game);
     game.player.respawn(game.level.spawn);
   }
 
+  /** Death: a full restart (or, with a debug-given Checkpoint, a respawn there). */
   afterDeath(game) {
+    if (respawnAtCheckpoint(game)) return;
     this.restart(game);
   }
 }

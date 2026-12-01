@@ -86,15 +86,16 @@ test('perks: schedule, no duplicates, max stacks, rarity weighting', () => {
   for (let i = 0; i < 3000; i++) {
     const choices = rollPerkChoices(rng, new Map());
     assert.equal(choices.length, C.perks.PERK_CHOICE_COUNT);
-    assert.equal(new Set(choices.map((c) => c.def.id)).size, choices.length, 'no duplicates in one popup');
-    for (const c of choices) counts[c.rarity] = (counts[c.rarity] ?? 0) + 1;
+    assert.equal(new Set(choices.map((c) => c.category + (c.def ?? c.item).id)).size, choices.length, 'no duplicates in one popup');
+    for (const c of choices) if (c.category === 'modifier') counts[c.rarity] = (counts[c.rarity] ?? 0) + 1;
   }
   assert.ok(counts.common > counts.rare && counts.rare > counts.ultraRare && counts.ultraRare > 0, JSON.stringify(counts));
 
   // Maxed modifiers are not offered.
   const owned = new Map(MODIFIERS.filter((m) => m.id !== 'grippy').map((m) => [m.id, C.perks.MODIFIER_MAX_STACK]));
-  const only = rollPerkChoices(new Rng(1), owned);
-  assert.deepEqual(only.map((c) => c.def.id), ['grippy']);
+  const offered = new Set();
+  for (let i = 0; i < 50; i++) for (const c of rollPerkChoices(new Rng(i), owned)) if (c.category === 'modifier') offered.add(c.def.id);
+  assert.deepEqual([...offered], ['grippy']);
 });
 
 test('modifiers: stat effects stack per pick', () => {
@@ -188,7 +189,7 @@ test('infinite: every platform handed to the game keeps a way down', () => {
 test('perks: earned at a milestone, handed out on the next safe landing; one per fall', () => {
   const mode = new InfiniteMode('perk-landing', { worker: false });
   new Game(mode);
-  const player = { grounded: false, dead: false, flying: false, modifiers: [] };
+  const player = { grounded: false, dead: false, flying: false, modifiers: [], item: null, detachRope() {} };
   // Fall past three milestones without touching the ground.
   mode.maxDepth = perkDepth(2) + 10;
   mode.updatePerks(player);
@@ -205,7 +206,7 @@ test('perks: earned at a milestone, handed out on the next safe landing; one per
   mode.updatePerks(player);
   assert.ok(mode.pendingPerk?.length, 'popup on a safe landing');
   mode.choosePerk({ player }, 0);
-  assert.equal(player.modifiers.length, 1);
+  assert.equal(player.modifiers.length + (player.item ? 1 : 0), 1, 'got the perk');
   // The milestones passed during that fall don't give more perks.
   mode.updatePerks(player);
   assert.ok(!mode.perkEarned && !mode.pendingPerk, 'one perk for the whole fall');
