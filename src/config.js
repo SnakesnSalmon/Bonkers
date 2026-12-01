@@ -476,6 +476,15 @@ export const CONFIG = {
   render: {
     BACKGROUND_TOP: '#1b1f3a',
     BACKGROUND_BOTTOM: '#0d0f1f',
+    // (added) Morphing background: a new random color (seeded: same seed, same
+    // colors) every BACKGROUND_COLOR_INTERVAL depth units, blending smoothly
+    // from one to the next. Off = the fixed colors above.
+    BACKGROUND_MORPH: true,
+    BACKGROUND_COLOR_INTERVAL: 150, // depth units per color
+    BACKGROUND_HUE_STEP: [60, 300], // degrees a new color's hue moves from the last one (never too similar)
+    BACKGROUND_SATURATION_RANGE: [0.35, 0.65],
+    BACKGROUND_LIGHTNESS_RANGE: [0.1, 0.18], // dark, so platforms stand out
+    BACKGROUND_BOTTOM_DARKEN: 0.9, // the gradient's bottom: this x the color's lightness
     GRID_COLOR: 'rgba(255, 255, 255, 0.035)',
     GRID_SPACING: 10, // world units; STAGE_WIDTH should be a multiple so the wrap is seamless
     PLATFORM_FILL: '#3a4170',

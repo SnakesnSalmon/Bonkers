@@ -12,6 +12,7 @@ import { CONFIG as C } from '../config.js';
 import { Rng } from '../core/rng.js';
 import { wrapDelta, wrapX } from '../core/wrap.js';
 import { Camera } from './camera.js';
+import { BackgroundColors } from './background.js';
 import { buildShatter, drawShatter, drawDeathFlash } from './effects.js';
 import { dangerLevel, desaturate } from './danger.js';
 
@@ -23,6 +24,7 @@ export class Renderer {
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.camera = new Camera();
     this.lastRespawnId = -1;
+    this.bgColors = new BackgroundColors();
     this.paths = new WeakMap(); // platform -> { fill: Path2D, top: Path2D }
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -106,7 +108,8 @@ export class Renderer {
 
     // Background (screen space).
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = this.getBackground();
+    // Depth on screen (the view's center): what the morphing background follows.
+    ctx.fillStyle = this.getBackground(game.mode.seed ?? game.mode.name, -eye.y);
     ctx.fillRect(0, 0, this.width, this.height);
 
     // World space: y up.
@@ -153,13 +156,20 @@ export class Renderer {
 
   // ------------------------------------------------------------------
 
-  getBackground() {
-    if (!this.background || this.backgroundGrey !== this.grey) {
+  /**
+   * Background gradient: the theme's fixed colors, or (BACKGROUND_MORPH) the
+   * seeded colors morphing with the depth on screen (render/background.js).
+   * Rebuilt only when its colors, the danger grey or the canvas height change.
+   */
+  getBackground(seed, depth) {
+    const morph = C.render.BACKGROUND_MORPH ? this.bgColors.at(seed, depth) : null;
+    const key = `${morph?.key ?? 'fixed'}|${this.grey}|${this.height}`;
+    if (!this.background || this.backgroundKey !== key) {
       const g = this.ctx.createLinearGradient(0, 0, 0, this.height);
-      g.addColorStop(0, this.col(C.render.BACKGROUND_TOP));
-      g.addColorStop(1, this.col(C.render.BACKGROUND_BOTTOM));
+      g.addColorStop(0, this.col(morph ? morph.top : C.render.BACKGROUND_TOP));
+      g.addColorStop(1, this.col(morph ? morph.bottom : C.render.BACKGROUND_BOTTOM));
       this.background = g;
-      this.backgroundGrey = this.grey;
+      this.backgroundKey = key;
     }
     return this.background;
   }
