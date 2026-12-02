@@ -26,6 +26,7 @@ export const CONFIG = {
     STAGE_WIDTH: 240, // the stage wraps horizontally at this width (cylinder)
     CHUNK_HEIGHT: 50, // height of one generated chunk
     CHUNK_COUNT: 12, // stage mode chunk count (tune for a ~1 minute run)
+    DAILY_LENGTH_SCALE: 0.6, // (added) daily stages are this x CHUNK_COUNT chunks long (rounded; at least 1)
 
     VELOCITY_ITERATIONS: 8, // (added) Box2D solver velocity iterations
     POSITION_ITERATIONS: 3, // (added) Box2D solver position iterations

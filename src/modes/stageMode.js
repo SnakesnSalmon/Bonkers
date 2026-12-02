@@ -16,6 +16,11 @@ import { generateStage } from '../level/generator/stageGenerator.js';
 import { getBestTime, recordTime } from '../core/storage.js';
 
 /** Today's daily seed (UTC date), e.g. "daily-2026-11-29". */
+/** Chunks in a daily stage: DAILY_LENGTH_SCALE of a normal stage. */
+export function dailyChunkCount() {
+  return Math.max(1, Math.round(C.world.CHUNK_COUNT * C.world.DAILY_LENGTH_SCALE));
+}
+
 export function dailySeed(date = new Date()) {
   return `daily-${date.toISOString().slice(0, 10)}`;
 }
@@ -43,7 +48,7 @@ export class StageMode {
   }
 
   setup(game) {
-    const def = generateStage(this.seed);
+    const def = generateStage(this.seed, { chunks: this.daily ? dailyChunkCount() : undefined });
     this.report = def.report;
     this.stageDepth = -def.goalY;
     this.best = getBestTime(this.seed);

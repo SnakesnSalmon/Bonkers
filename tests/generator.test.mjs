@@ -139,3 +139,16 @@ test('jump gaps: a jump is required (rolling off at full speed falls short) and 
   assert.ok(gaps > 20, `jump gaps generated (${gaps})`);
   assert.equal(rolledAcross, 0, `${rolledAcross}/${gaps} jump gaps could be rolled across`);
 });
+
+test('daily stages are DAILY_LENGTH_SCALE as long, and completable', async () => {
+  const { dailyChunkCount, dailySeed } = await import('../src/modes/stageMode.js');
+  const chunks = dailyChunkCount();
+  assert.equal(chunks, Math.max(1, Math.round(C.world.CHUNK_COUNT * C.world.DAILY_LENGTH_SCALE)));
+  for (let d = 0; d < 6; d++) {
+    const seed = dailySeed(new Date(Date.UTC(2026, 11, 1 + d)));
+    const st = generateStage(seed, { chunks });
+    const goal = st.platforms.find((p) => p.kind === 'goal');
+    assert.equal(goal.bounds.maxY, -chunks * C.world.CHUNK_HEIGHT, `${seed}: goal at the shorter depth`);
+    assert.ok(st.report.completable, `${seed}: completable`);
+  }
+});

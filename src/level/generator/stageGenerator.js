@@ -72,11 +72,11 @@ function planOf(res) {
  * @returns {{name:string, platforms:Platform[], spawn:{x:number,y:number}, labels:object[],
  *           goalY:number, debug:object, report:object}}
  */
-export function generateStage(seed) {
+export function generateStage(seed, opts = {}) {
   const base = hashSeed(seed);
   let result = null;
   for (let attempt = 0; attempt <= C.generation.MAX_REGENERATIONS; attempt++) {
-    const gen = new StageGenerator((base + attempt * 0x9e3779b9) >>> 0);
+    const gen = new StageGenerator((base + attempt * 0x9e3779b9) >>> 0, { chunks: opts.chunks });
     result = gen.run();
     result.report.seed = String(seed);
     result.report.regenerations = attempt;
@@ -94,12 +94,16 @@ export function drain(gen) {
 }
 
 export class StageGenerator {
-  /** @param {number} seedInt  @param {{infinite?: boolean}} [opts] */
+  /**
+   * @param {number} seedInt
+   * @param {{infinite?: boolean, chunks?: number}} [opts]  chunks: stage length (default CHUNK_COUNT)
+   */
   constructor(seedInt, opts = {}) {
     this.W = C.world.STAGE_WIDTH;
     this.infinite = !!opts.infinite;
+    this.chunks = opts.chunks ?? C.world.CHUNK_COUNT;
     // Infinite mode has no bottom and no goal.
-    this.depth = this.infinite ? Infinity : C.world.CHUNK_COUNT * C.world.CHUNK_HEIGHT;
+    this.depth = this.infinite ? Infinity : this.chunks * C.world.CHUNK_HEIGHT;
     this.goalTop = -this.depth;
     const root = new Rng(seedInt);
     this.rng = root.fork(); // path decisions
@@ -134,7 +138,7 @@ export class StageGenerator {
     this.makeStart();
     this.makeGoal();
     // Chunk by chunk (Infinite mode will stream the same way).
-    for (let chunk = 0; chunk < C.world.CHUNK_COUNT; chunk++) this.generateUntil(-(chunk + 1) * C.world.CHUNK_HEIGHT);
+    for (let chunk = 0; chunk < this.chunks; chunk++) this.generateUntil(-(chunk + 1) * C.world.CHUNK_HEIGHT);
     this.generateUntil(-Infinity); // whatever is left above the goal
     this.cleanupSideSpots();
     this.addShortcuts();
