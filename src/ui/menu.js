@@ -55,6 +55,7 @@ export class Menu {
           <label><span>Debug readout</span><input type="checkbox" data-set="debug.DEBUG_HUD" /></label>
         </div>
         <p class="menu-keys">Keys: A/D move · Space jump · E item · R restart · Esc pause</p>
+        <p class="menu-legal"><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></p>
       </div>
     `;
     parent.appendChild(this.root);

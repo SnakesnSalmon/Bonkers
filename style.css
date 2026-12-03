@@ -564,6 +564,15 @@ body.touch-ui .hud-hint {
   gap: 12px;
   font-size: 14px;
 }
+.menu-legal {
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.55;
+}
+.menu-legal a {
+  color: inherit;
+}
 .menu-keys {
   margin: 0;
   font-size: 12px;

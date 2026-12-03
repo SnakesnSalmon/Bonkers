@@ -85,7 +85,7 @@ export async function openPublish(ed) {
       ${
         user
           ? `<p>Signed in as <b>${esc(user.email ?? 'you')}</b> <button type="button" data-pub="signout">Sign out</button></p>`
-          : `<p class="ed-dim">Playing and sharing levels need no account; publishing does.</p>
+          : `<p class="ed-dim">Playing and sharing levels need no account; publishing does. Signing in means you agree to the <a href="terms.html" target="_blank" rel="noopener">terms</a> and <a href="privacy.html" target="_blank" rel="noopener">privacy policy</a>.</p>
              <div class="ed-row"><input type="email" data-pub="email" placeholder="you@example.com" autocomplete="email" value="${esc(sentTo ?? '')}" /><button type="button" data-pub="link">${sentTo ? 'Send again' : 'Email me a sign-in link'}</button></div>
              ${sentTo ? `<p class="ed-dim">Opened the email on another device (like your phone)? Type the code from it here instead:</p>
              <div class="ed-row"><input type="text" data-pub="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="code from the email" /><button type="button" data-pub="verify">Sign in with the code</button></div>` : ''}
