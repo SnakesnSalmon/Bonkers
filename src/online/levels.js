@@ -50,6 +50,8 @@ export function publishProblems(level, clear, authorName) {
 export function onlineErrorMessage(err) {
   const msg = err?.message ?? String(err);
   if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'Couldn’t reach the level server. Check your connection and try again.';
+  if (/rate limit/i.test(msg)) return 'Too many sign-in emails were sent recently (the free email sender allows only a few per hour). Wait a while and try again, or use the code from the last email.';
+  if (/Token has expired or is invalid/i.test(msg)) return 'That code is wrong or has expired. Check it, or send a new email.';
   if (/JWT|not authenticated|row-level security/i.test(msg)) return 'Your sign-in has expired or isn’t allowed to do that. Sign in again.';
   return msg;
 }

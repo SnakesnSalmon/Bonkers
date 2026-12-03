@@ -90,6 +90,17 @@ export async function sendSignInLink(email) {
   if (error) throw error;
 }
 
+/**
+ * Sign in with the code from the same email (for when the link opens on
+ * another device, e.g. a phone). The email shows the code only if its
+ * template has {{ .Token }} (README, Online levels).
+ */
+export async function verifySignInCode(email, code) {
+  const client = await getClient();
+  const { error } = await client.auth.verifyOtp({ email, token: code, type: 'email' });
+  if (error) throw error;
+}
+
 /** Sign in with Google (leaves the page and comes back signed in). */
 export async function signInWithGoogle() {
   const client = await getClient();

@@ -11,7 +11,7 @@
 import { CONFIG as C } from '../config.js';
 import { load, loadProfile, save } from '../core/storage.js';
 import { formatTime } from '../ui/hud.js';
-import { currentUser, getClient, onAuthChange, onlineConfigured, returningFromSignIn, sendSignInLink, signInError, signInWithGoogle, signOut } from '../online/supabase.js';
+import { currentUser, getClient, onAuthChange, onlineConfigured, returningFromSignIn, sendSignInLink, signInError, signInWithGoogle, signOut, verifySignInCode } from '../online/supabase.js';
 import { onlineErrorMessage, onlineLevelLink, publishLevel, publishProblems, uploadsLeft } from '../online/levels.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -40,6 +40,8 @@ export async function afterSignInLink(ed) {
   }
 }
 
+let sentTo = null; // the email a sign-in link/code was last sent to (kept while the page is open)
+
 export async function openPublish(ed) {
   const body = ed.modal('Publish online', '<p class="ed-dim">Connecting…</p>');
   if (!onlineConfigured()) {
@@ -57,6 +59,7 @@ export async function openPublish(ed) {
     return;
   }
   let note = null; // [text, bad] shown under the buttons across re-renders
+  let done = null; // the last publish in this dialog: {updated, version}, shown as a banner on top
 
   const render = async () => {
     if (!body.isConnected) return;
@@ -73,12 +76,19 @@ export async function openPublish(ed) {
     const canNew = !!user && !problems.length && left !== 0;
     const canUpdate = !!user && !problems.length && !!onlineId;
     body.innerHTML = `
+      ${
+        done
+          ? `<div class="ed-published" role="status"><b>${done.updated ? 'Updated!' : 'Published!'}</b><span>${done.updated ? `"${esc(ed.level.name)}" is now version ${done.version}.` : `"${esc(ed.level.name)}" is online. Anyone with the link can play it.`}</span></div>`
+          : ''
+      }
       <h3>Account</h3>
       ${
         user
           ? `<p>Signed in as <b>${esc(user.email ?? 'you')}</b> <button type="button" data-pub="signout">Sign out</button></p>`
           : `<p class="ed-dim">Playing and sharing levels need no account; publishing does.</p>
-             <div class="ed-row"><input type="email" data-pub="email" placeholder="you@example.com" autocomplete="email" /><button type="button" data-pub="link">Email me a sign-in link</button></div>
+             <div class="ed-row"><input type="email" data-pub="email" placeholder="you@example.com" autocomplete="email" value="${esc(sentTo ?? '')}" /><button type="button" data-pub="link">${sentTo ? 'Send again' : 'Email me a sign-in link'}</button></div>
+             ${sentTo ? `<p class="ed-dim">Opened the email on another device (like your phone)? Type the code from it here instead:</p>
+             <div class="ed-row"><input type="text" data-pub="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="code from the email" /><button type="button" data-pub="verify">Sign in with the code</button></div>` : ''}
              ${C.online.ONLINE_GOOGLE_SIGN_IN ? '<div class="ed-row"><button type="button" data-pub="google">Sign in with Google</button></div>' : ''}`
       }
       <p class="ed-dim">Your name on levels: <b>${esc(profile.name)}</b> (change it in the main menu)</p>
@@ -123,11 +133,14 @@ export async function openPublish(ed) {
       ed.saveToMyLevels(true); // the published level is kept in My levels too
       const res = await publishLevel(client, level, clear, profile.name, asNew ? null : ed.onlineId());
       ed.setOnlineId(res.id);
-      note = [res.updated ? `Updated: this is version ${res.version}.` : 'Published! Anyone with the link can play it.', false];
+      done = { updated: res.updated, version: res.version };
+      note = null; // the banner on top says it
     } catch (err) {
+      done = null;
       note = [onlineErrorMessage(err), true];
     }
-    render();
+    await render();
+    for (const el of [body, body.closest('.ed-modal-card')]) if (el) el.scrollTop = 0; // show the banner
   };
 
   body.addEventListener('click', async (e) => {
@@ -143,7 +156,16 @@ export async function openPublish(ed) {
         ed.saveDraft();
         msg('Sending…');
         await sendSignInLink(email);
-        msg(`Sign-in link sent to ${email}. Open it in this browser: the editor opens again there, signed in, with your level.`);
+        sentTo = email;
+        note = [`Sign-in email sent to ${email}. Open its link in this browser, or type its code above.`, false];
+        render();
+      } else if (act === 'verify') {
+        const code = body.querySelector('[data-pub=code]').value.replace(/s/g, '');
+        if (!/^d{6,10}$/.test(code)) return msg('Type the code from the email (just the digits).', true);
+        msg('Checking the code…');
+        await verifySignInCode(sentTo, code);
+        note = ['Signed in.', false];
+        render();
       } else if (act === 'google') {
         ed.saveDraft();
         await signInWithGoogle();

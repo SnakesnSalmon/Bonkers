@@ -423,9 +423,9 @@ export const CONFIG = {
     // Your Supabase project (README → Online levels). Both are public by design:
     // the key is the "publishable" (or legacy "anon") key, never the secret one.
     // Leave them blank and the game runs without online levels.
-    SUPABASE_URL: '', // (added) e.g. 'https://abcdefgh.supabase.co'
-    SUPABASE_ANON_KEY: '', // (added) 'sb_publishable_...' or the legacy anon key
-    ONLINE_GOOGLE_SIGN_IN: false, // (added) show "Sign in with Google" (enable Google in Supabase first)
+    SUPABASE_URL: 'https://xusgxaqilodmjqcqmccp.supabase.co', // (added) e.g. 'https://abcdefgh.supabase.co'
+    SUPABASE_ANON_KEY: 'sb_publishable_Tfxqsd5TAzPZ1KWIv2Hglw_fbGJvWfj', // (added) 'sb_publishable_...' or the legacy anon key
+    ONLINE_GOOGLE_SIGN_IN: true, // (added) show "Sign in with Google" (enable Google in Supabase first)
     RUN_CODE_MAX_LENGTH: 500000, // (added) longest input recording stored with an upload or time
     LEVEL_UPLOADS_PER_DAY: 5,
     LEVEL_BROWSER_PAGE_SIZE: 20,

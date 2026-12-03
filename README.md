@@ -185,6 +185,11 @@ Playing and sharing levels by link or code work without any of this.
        address with `**` on the end, e.g.
        `https://snakesnsalmon.github.io/Bonkers/**`. Sign-in links can only
        return to these addresses.
+   - **Authentication → Emails → Templates:** in both **Magic link** and
+     **Confirm signup**, add a line such as `<p>Or type this code in the game:
+     <b>{{ .Token }}</b></p>` and save. Players who open the email on another
+     device (like a phone) can then type the code in the Publish dialog
+     instead of clicking the link.
    - Supabase's built-in email sender only sends a few sign-in emails per
      hour. That's fine to start with. For more, add your own SMTP server
      under Authentication → Emails → SMTP Settings.

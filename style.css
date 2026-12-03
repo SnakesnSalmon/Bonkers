@@ -1792,3 +1792,27 @@ body.touch-ui .hud-hint {
   border-color: #7dffb0;
   color: #b8ffd5;
 }
+
+/* The Publish dialog's banner after publishing (Milestone 10d). */
+.ed-published {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #7dffb0;
+  border-radius: 8px;
+  background: rgba(125, 255, 176, 0.12);
+  color: #b8ffd5;
+  animation: ed-published-in 0.35s ease-out;
+}
+.ed-published b {
+  font-size: 1.5em;
+  color: #7dffb0;
+}
+@keyframes ed-published-in {
+  from {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+}
