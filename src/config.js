@@ -24,6 +24,7 @@ export const CONFIG = {
     GRAVITY: 30, // downward acceleration
     FIXED_TIMESTEP: 1 / 120, // physics step; fixed so runs are deterministic
     STAGE_WIDTH: 240, // the stage wraps horizontally at this width (cylinder)
+    WRAP_AROUND: true, // (added) false = solid side walls instead (a custom level rule, Milestone 10)
     CHUNK_HEIGHT: 50, // height of one generated chunk
     CHUNK_COUNT: 12, // stage mode chunk count (tune for a ~1 minute run)
     DAILY_LENGTH_SCALE: 0.6, // (added) daily stages are this x CHUNK_COUNT chunks long (rounded; at least 1)

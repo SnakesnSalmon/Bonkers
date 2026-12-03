@@ -358,6 +358,30 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
   (crossing edges, too many corners, gaps or spikes narrower than the ball,
   outside the stage); bad shapes are outlined red. The draft autosaves on this
   device every `EDITOR_AUTOSAVE_INTERVAL` seconds.
+- **10c, play, rules, saving and sharing:**
+  - **▶ Play / P** tests the level in a frame over the editor (`?test=1`, the
+    level handed over in local storage), so Esc comes back to exactly the same
+    editor state, undo history included. **Shift+P** (or Shift+click Play)
+    starts from the cursor. Red warnings block test play. While testing, **I**
+    shows the impact speed of every landing (green safe, yellow close, red
+    lethal).
+  - **Rules panel:** gravity, lethal impact speed, speed cap, ground
+    acceleration, air control, jump strength, time limit, wrap-around (off = solid
+    side walls), a starting item and level, starting modifiers. Blank = the
+    game's value; everything is clamped to the `levelRules` ranges. The heading
+    counts the rules that differ from the game's.
+  - `modes/levelMode.js` plays a custom level. `level/rules.js` applies its rules
+    to the config for the run and puts them back afterwards. The starting kit is
+    given again after every restart. The timer stops at the goal, and running out
+    of time ends the attempt.
+  - **Save** keeps the level in **My levels** on this device (Open / Play /
+    Delete).
+  - **Share:**
+    - A code (lz-string, URL-safe) or a link (`?level=<code>`) that opens the
+      level straight in the game, plus Download .json.
+    - Import takes a pasted code or link, or a .json file.
+    - Everything goes through `parseLevel`, so broken or hostile input gets a
+      clear message instead of a crash.
 
 ## Design notes (Milestone 8)
 

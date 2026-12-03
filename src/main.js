@@ -9,6 +9,8 @@
  *   ?run=<code>      watch a recorded run (replay/runs.js share code)
  *   ?party=CODE      a party (lobby, then races in this same page); ?party=new creates one
  *   ?editor          the level editor
+ *   ?level=<code>    play a shared custom level (level/share.js); ?level=test is the old test level
+ *   ?test=1          the editor's test play (the level comes from this device; Esc returns)
  *
  * Each page load runs one game. Physics always advances in FIXED_TIMESTEP
  * steps (deterministic); rendering runs at the display rate and interpolates
@@ -41,6 +43,10 @@ import { connectParty, forgetParty } from './party/net.js';
 import { Lobby } from './party/lobby.js';
 import { PartyRace } from './party/race.js';
 import { LevelEditor } from './editor/editor.js';
+import { LevelMode } from './modes/levelMode.js';
+import { decodeLevelCode } from './level/share.js';
+import { parseLevel } from './level/format.js';
+import { load } from './core/storage.js';
 
 const canvas = document.getElementById('game');
 const uiRoot = document.getElementById('ui');
@@ -74,6 +80,26 @@ if (params.has('editor')) {
       uiRoot.innerHTML = '<div class="menu"><div class="menu-panel"><h1>Bonkers</h1><p>That replay link is broken or incomplete.</p><button type="button" onclick="location.search=\'\'">Main menu</button></div></div>';
       canvas.hidden = true;
     });
+} else if (params.has('test')) {
+  // The editor's test play (in a frame over the editor; Esc goes back to it).
+  const exit = () => (window.parent !== window ? window.parent.postMessage({ type: 'bonkers-test-exit' }, location.origin) : goToMenu());
+  try {
+    const t = load('editorTest', null);
+    runGame(null, null, { level: parseLevel(t.level).level, from: t.from ?? null, test: true, onExit: exit });
+  } catch (err) {
+    console.warn('[bonkers] test play failed', err);
+    exit();
+  }
+} else if (params.has('level') && params.get('level') !== 'test') {
+  // A shared custom level.
+  try {
+    runGame(null, null, { level: decodeLevelCode(params.get('level')).level });
+  } catch (err) {
+    canvas.hidden = true;
+    uiRoot.innerHTML = '<div class="party-panel"><div class="menu-card"><h1>Bonkers</h1><p></p><button type="button">Main menu</button></div></div>';
+    uiRoot.querySelector('p').textContent = `That level link doesn't work: ${err.message}`;
+    uiRoot.querySelector('button').addEventListener('click', goToMenu);
+  }
 } else if (params.has('infinite') && !params.get('seed')) {
   goToInfinite(); // give the run a seed in the URL (so it can be replayed/shared)
 } else if (params.has('seed') || params.has('daily') || params.has('infinite') || params.get('level') === 'test') {
@@ -163,8 +189,11 @@ async function runParty(code) {
 /**
  * @param {object|null} replay  a recording to watch instead of playing
  * @param {{room: object, onLeave: () => void}|null} party  a party race (party/race.js)
+ * @param {{level: object, from?: object, test?: boolean, onExit?: () => void}|null} custom  a custom level
  */
-function runGame(replay = null, party = null) {
+function runGame(replay = null, party = null, custom = null) {
+  // Esc / ☰ leave to the menu, or (editor test play) back to the editor.
+  const leave = custom?.onExit ?? goToMenu;
   const profile = loadProfile();
   const input = new InputManager();
   input.addSource(new KeyboardSource());
@@ -179,6 +208,7 @@ function runGame(replay = null, party = null) {
       if (m === 'infinite') return new InfiniteMode(seed, { party: true });
       return new StageMode(seed, { daily: m === 'daily', raceClock: true });
     }
+    if (custom) return new LevelMode(custom.level, { from: custom.from, test: custom.test });
     if (params.get('level') === 'test') return new TestMode();
     if (params.has('infinite')) return new InfiniteMode(params.get('seed'));
     if (params.has('daily')) return new StageMode(dailySeed(), { daily: true });
@@ -194,10 +224,11 @@ function runGame(replay = null, party = null) {
   let game = makeGame();
   const renderer = new Renderer(canvas);
   const modeTitle =
-    mode.name === 'test' ? 'test level' : mode.name === 'infinite' ? `infinite · seed ${mode.seed}` : mode.daily ? mode.label : `stage · seed ${mode.seed}`;
+    mode.name === 'level' ? `${custom.test ? 'testing' : 'level'} · ${mode.label}` : mode.name === 'test' ? 'test level' : mode.name === 'infinite' ? `infinite · seed ${mode.seed}` : mode.daily ? mode.label : `stage · seed ${mode.seed}`;
   const title = replay ? `replay · ${modeTitle}` : party ? `party ${party.room.roomId} · ${party.room.state.mode}` : modeTitle;
   let race = null;
-  const hud = new Hud(uiRoot, { title, onMenu: () => (race ? race.keydown({ code: 'Escape' }, game) : goToMenu()) });
+  const hud = new Hud(uiRoot, { title, onMenu: () => (race ? race.keydown({ code: 'Escape' }, game) : leave()) });
+  if (custom?.test) hud.setTestMode();
   if (party) hud.setPartyMode();
   document.title = `Bonkers · ${title}`;
   if (game.level.report) console.info('[bonkers] stage generated', game.level.report);
@@ -323,8 +354,13 @@ function runGame(replay = null, party = null) {
     }
     if (e.code === 'Escape' && perkMenu.open) {
       perkMenu.close();
+    } else if (e.code === 'Escape' && custom?.test) {
+      leave(); // test play: straight back to the editor
+    } else if (e.code === 'KeyI' && custom) {
+      renderer.showImpacts = !renderer.showImpacts;
+      hud.toast(renderer.showImpacts ? 'Impact speeds shown (I)' : 'Impact speeds hidden (I)');
     } else if (e.code === 'Escape' && (replay || game.mode.goalReached || game.mode.over)) {
-      goToMenu();
+      leave();
     } else if (e.code === 'Escape') {
       setPaused(!paused);
     } else if (paused && e.code === 'KeyR') {
@@ -475,7 +511,7 @@ function runGame(replay = null, party = null) {
       hud.setReplay(`${who} · ${status}`, replaySpeed);
     } else {
       hud.setReplay(null);
-      hud.setRunActions(!race && !!lastRun && lastRunAttempt === game.attempt && (game.mode.goalReached || game.mode.over));
+      hud.setRunActions(!race && !custom && !!lastRun && lastRunAttempt === game.attempt && (game.mode.goalReached || game.mode.over));
     }
     // Ability buttons appear on touch screens once owned.
     const st = game.player.stats;

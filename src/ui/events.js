@@ -25,12 +25,17 @@ export class GameEvents {
       return out;
     }
     const s = this.state;
-    if (game.deaths > s.deaths) at('death');
+    if (game.deaths > s.deaths) {
+      at('death');
+      if (pl.deathInfo) Object.assign(out[out.length - 1], { impact: pl.deathInfo.impact, lethal: pl.stats.deathImpactSpeed });
+    }
     if (!pl.dead) {
       if (pl.jumpCount > s.jumps) at('jump');
       if (pl.grounded && !s.grounded && !pl.flying) {
         const lethal = pl.stats.deathImpactSpeed;
         at('land', Math.min(1, pl.lastImpact / lethal));
+        out[out.length - 1].impact = pl.lastImpact;
+        out[out.length - 1].lethal = lethal;
       }
       if (pl.rope && !s.rope) at('rope');
       if (pl.ropeMissTick !== s.ropeMiss) at('ropeMiss');

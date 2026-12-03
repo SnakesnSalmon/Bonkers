@@ -605,6 +605,7 @@ export class Player {
 
   /** Keep x in [0, STAGE_WIDTH): leaving one side enters the other, velocity unchanged. */
   applyWrap() {
+    if (!C.world.WRAP_AROUND) return; // solid side walls instead (a level rule)
     // Copy the numbers: getPosition() returns Planck's live Vec2, which
     // setPosition() overwrites in place.
     const { x, y } = this.body.getPosition();

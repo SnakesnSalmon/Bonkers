@@ -41,7 +41,9 @@ export class Level {
     // Every copy (offset k * W) that reaches into the band the ball can
     // occupy, [-margin, W + margin], gets a physics body.
     const bodies = [];
-    for (let k = -2; k <= 2; k++) {
+    // No wrap-around (a level rule): just the platform itself.
+    const ks = C.world.WRAP_AROUND ? [-2, -1, 0, 1, 2] : [0];
+    for (const k of ks) {
       const lo = minX + k * W;
       const hi = maxX + k * W;
       if (hi < -margin || lo > W + margin) continue;

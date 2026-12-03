@@ -166,6 +166,12 @@ export class Hud {
     }
   }
 
+  /** The editor's test play: Esc goes back to the editor; I shows impact speeds. */
+  setTestMode() {
+    this.root.querySelector('.hud-hint').textContent = 'Testing · Esc back to the editor · R restart · I impact speeds · F fly · M map';
+    for (const el of this.root.querySelectorAll('.hud-goal small')) el.textContent = 'R try again · Esc back to the editor';
+  }
+
   /** Results-screen buttons (watch / copy the replay of the attempt that just ended). */
   setRunActions(visible) {
     if (this.runEl.hidden === !visible) return;
@@ -233,7 +239,7 @@ export class Hud {
     this.updateItem(game.player);
     if (timed) {
       this.set(this.timeEl, 'time', formatTime(mode.time(game)));
-      this.set(this.bestEl, 'best', `Best ${formatTime(mode.best)}`);
+      this.set(this.bestEl, 'best', mode.hudBest ? mode.hudBest(game) : `Best ${formatTime(mode.best)}`);
     }
     if (timed && !this.dots) {
       const pct = `${(mode.progress(game) * 100).toFixed(1)}%`;

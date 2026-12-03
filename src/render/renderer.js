@@ -64,7 +64,9 @@ export class Renderer {
   render(game, alpha, frameDt, extras = {}) {
     const { ctx, camera } = this;
     const player = game.player;
-    const W = C.world.STAGE_WIDTH;
+    // Without wrap-around (a level rule) there are no wrapped copies: a huge
+    // "width" makes every copy loop below draw only the real one (k = 0).
+    const W = C.world.WRAP_AROUND ? C.world.STAGE_WIDTH : 1e9;
 
     // Interpolated ball pose (smooth on any display refresh rate).
     const p = player.position;
@@ -158,6 +160,14 @@ export class Renderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawLabels(game.level.labels, view, W);
     for (const g of extras.ghosts ?? []) if (!g.dead) this.drawLabels([{ x: g.x, y: g.y + 1.9, text: g.name }], view, W, g.color);
+    if (this.impactLabels?.length) {
+      for (const l of this.impactLabels) {
+        l.life -= frameDt;
+        l.y += frameDt * 0.8;
+        if (l.life > 0) this.drawLabels([l], view, W, l.color);
+      }
+      this.impactLabels = this.impactLabels.filter((l) => l.life > 0);
+    }
     if (cp) this.drawLabels([{ x: cp.x, y: cp.y + 3.2, text: `${player.item.charges} respawn${player.item.charges === 1 ? '' : 's'}` }], view, W, C.items.CHECKPOINT_COLOR);
     if (this.sense && !player.dead) this.drawSenseLabel(this.sense);
     if (player.dead) drawDeathFlash(ctx, deathT, this.width, this.height);
@@ -467,6 +477,12 @@ export class Renderer {
   /** A presentation event (ui/events.js): dust and camera shake on hard landings and deaths. */
   addEvent(ev, radius = C.ball.BALL_RADIUS) {
     const R = C.render;
+    if (this.showImpacts && (ev.type === 'land' || ev.type === 'death') && ev.impact !== undefined) {
+      // Impact speed of each landing, colored safe / warning / lethal.
+      const ratio = ev.impact / ev.lethal;
+      const color = ratio > 1 ? R.DANGER_SENSE_COLORS.lethal : ratio >= C.death.DANGER_WARNING_RATIO ? R.DANGER_SENSE_COLORS.warn : R.DANGER_SENSE_COLORS.safe;
+      (this.impactLabels ??= []).push({ x: ev.x, y: ev.y + 1.6, text: ev.impact.toFixed(1), color, life: 1.6 });
+    }
     if (ev.type === 'death') this.shake = 1;
     if (ev.type !== 'land') return;
     if (ev.strength >= R.CAMERA_SHAKE_MIN) this.shake = Math.max(this.shake ?? 0, (ev.strength - R.CAMERA_SHAKE_MIN) / (1 - R.CAMERA_SHAKE_MIN));

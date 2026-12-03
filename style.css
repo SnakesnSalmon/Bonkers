@@ -1631,3 +1631,128 @@ body.touch-ui .hud-hint {
 .ed-mobile[hidden] {
   display: none;
 }
+
+/* Level editor 10c: test play, rules, dialogs */
+.ed-test {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  z-index: 100;
+  background: #0d0f1f;
+}
+#editor-ui .ed-play {
+  border-color: #7dffb0;
+  color: #b8ffd5;
+}
+.ed-rules label input,
+.ed-rules label select {
+  width: 90px;
+}
+.ed-mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 6px;
+}
+.ed-mod {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+}
+#editor-ui .ed-mod button {
+  padding: 0 5px;
+  font-size: 11px;
+}
+.ed-modal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 6, 14, 0.6);
+  z-index: 10;
+}
+.ed-modal-card {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(16, 19, 40, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.ed-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ed-modal-head h2 {
+  margin: 0;
+  font: 900 20px system-ui, sans-serif;
+}
+.ed-modal-body h3 {
+  margin: 14px 0 6px;
+  font: 800 13px system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.8;
+}
+.ed-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.ed-block input,
+.ed-modal-body textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font: 12px ui-monospace, Consolas, monospace;
+}
+.ed-file {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  font-weight: 600;
+}
+.ed-file input {
+  display: none;
+}
+.ed-share-msg {
+  min-height: 1em;
+  color: #7dffb0;
+}
+.ed-share-msg.bad,
+.ed-warn {
+  color: #ffb36b;
+}
+.ed-mylevels {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.ed-mylevels li {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.ed-mylevels .name {
+  font-weight: 800;
+}

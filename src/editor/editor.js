@@ -16,6 +16,7 @@
  *               Backspace removes the last; Esc cancels.
  *   B Preset    click to place the chosen generator primitive.
  *   S Start / F Goal   click to place (there's exactly one of each).
+ *   P Play      test the level now (Shift+P: from the cursor); Esc comes back.
  * Also: N snap to grid, Ctrl+Z / Ctrl+Y undo / redo, Ctrl+C / Ctrl+V / Ctrl+D
  * copy / paste / duplicate, Delete, M combine, Ctrl+A select all, arrows nudge.
  *
@@ -24,7 +25,10 @@
  */
 import { CONFIG as C } from '../config.js';
 import { load, save } from '../core/storage.js';
-import { parseLevel, stageWidthOk, clampStageWidth } from '../level/format.js';
+import { LevelError, RULES, changedRules, parseLevel, sanitizeRules, stageWidthOk, clampStageWidth } from '../level/format.js';
+import { decodeLevelCode, encodeLevelCode, levelFileName, levelLink } from '../level/share.js';
+import { MODIFIERS } from '../modifiers/definitions.js';
+import { ITEMS } from '../items/definitions.js';
 import { EditorDoc, PRESETS, geometryWarnings, newLevel, polyBounds, selectionCenter, snapTo } from './model.js';
 
 const DEG = Math.PI / 180;
@@ -57,6 +61,7 @@ export class LevelEditor {
     this.ctx = canvas.getContext('2d');
     this.opts = opts;
     this.doc = new EditorDoc(loadDraft());
+    this.localId = load('editorDraftId', null); // the My levels entry being edited (null = not saved there)
     this.tool = 'select';
     this.preset = 'block';
     this.presetSeed = 1;
@@ -100,6 +105,10 @@ export class LevelEditor {
         <input name="levelName" maxlength="${C.editor.LEVEL_NAME_MAX_LENGTH}" spellcheck="false" autocomplete="off" />
         <button type="button" data-act="undo" title="Undo (Ctrl+Z)">↶</button>
         <button type="button" data-act="redo" title="Redo (Ctrl+Y)">↷</button>
+        <button type="button" data-act="play" class="ed-play" title="Play (P) · Shift+click or Shift+P: from the cursor">▶ Play</button>
+        <button type="button" data-act="save" title="Save to My levels">Save</button>
+        <button type="button" data-act="mylevels" title="Your saved levels">My levels</button>
+        <button type="button" data-act="share" title="Share code, link, .json; import">Share</button>
         <button type="button" data-act="new" title="Start a new level">New</button>
         <span class="ed-saved"></span>
       </div>
@@ -132,6 +141,7 @@ export class LevelEditor {
           <label>Height <input name="stageHeight" type="number" step="10" min="10" max="${C.editor.EDITOR_MAX_STAGE_HEIGHT}" /></label>
           <small class="ed-dim">Width: ${C.levelRules.RULE_STAGE_WIDTH_RANGE[0]}–${C.levelRules.RULE_STAGE_WIDTH_RANGE[1]} (or ${C.world.STAGE_WIDTH})</small>
         </section>
+        ${this.rulesHtml()}
         <section>
           <h3>Warnings <span class="ed-wcount"></span></h3>
           <ul class="ed-warnings"></ul>
@@ -165,7 +175,16 @@ export class LevelEditor {
       this.doc.change((lv) => (lv.stageHeight = h));
       this.changed();
     });
+    this.ui.addEventListener('change', (e) => {
+      if (e.target.dataset?.rule) this.onRuleInput(e.target);
+    });
     this.ui.addEventListener('click', (e) => {
+      const unmod = e.target.closest('[data-unmod]')?.dataset.unmod;
+      if (unmod) this.removeStartingModifier(unmod);
+      if (e.target.closest('[data-act=play]') && e.shiftKey) {
+        this.startTest(true);
+        return;
+      }
       const tool = e.target.closest('[data-tool]')?.dataset.tool;
       if (tool) this.setTool(tool);
       const act = e.target.closest('[data-act]')?.dataset.act;
@@ -195,6 +214,10 @@ export class LevelEditor {
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
     window.addEventListener('beforeunload', () => this.saveDraft());
+    // Test play ended (Esc in the game frame).
+    window.addEventListener('message', (e) => {
+      if (e.origin === location.origin && e.data?.type === 'bonkers-test-exit') this.endTest();
+    });
   }
 
   resize() {
@@ -299,7 +322,8 @@ export class LevelEditor {
       : '<li class="ok">No problems found</li>';
     $('[data-act=undo]').disabled = !this.doc.undoStack.length;
     $('[data-act=redo]').disabled = !this.doc.redoStack.length;
-    $('.ed-saved').textContent = this.doc.version === this.savedVersion ? 'Saved on this device' : 'Unsaved changes';
+    $('.ed-saved').textContent = this.doc.version === this.savedVersion ? 'Draft saved on this device' : 'Unsaved changes';
+    this.syncRules();
   }
 
   saveDraft() {
@@ -341,12 +365,25 @@ export class LevelEditor {
       case 'redo':
         if (doc.redo()) this.afterHistory();
         break;
+      case 'play':
+        this.startTest(false);
+        break;
+      case 'save':
+        this.saveToMyLevels();
+        break;
+      case 'mylevels':
+        this.openMyLevels();
+        break;
+      case 'share':
+        this.openShare();
+        break;
+      case 'resetRules':
+        doc.change((lv) => (lv.rules = {}));
+        this.changed();
+        break;
       case 'new':
         if (window.confirm('Start a new level? (Undo can bring this one back.)')) {
-          doc.change((lv) => Object.assign(lv, newLevel()));
-          this.selection.clear();
-          this.fitView();
-          this.changed();
+          this.openLevel(newLevel());
         }
         break;
       case 'copy':
@@ -405,6 +442,281 @@ export class LevelEditor {
     this.selection = new Set(this.selected());
     this.vertex = null;
     this.changed();
+  }
+
+
+  // --- Rules panel (10c) -----------------------------------------------------------
+
+  /** The per-level rules inputs (blank = the game's default). */
+  rulesHtml() {
+    const num = (key, step, unit = '') => {
+      const r = RULES[key];
+      const [lo, hi] = r.range();
+      return `<label title="${r.label}: ${lo}–${hi}${unit}; blank = the game's ${r.base()}">${r.label}<input data-rule="${key}" type="number" step="${step}" min="${lo}" max="${hi}" placeholder="${r.base()}" /></label>`;
+    };
+    return `
+      <section class="ed-rules">
+        <h3>Rules <span class="ed-rcount"></span></h3>
+        ${num('gravity', 1)}
+        ${num('deathImpactSpeed', 1)}
+        ${num('controlSpeedCap', 1)}
+        ${num('groundAcceleration', 1)}
+        ${num('airControlMultiplier', 0.05)}
+        ${num('jumpMaxVelocity', 0.5)}
+        ${num('timeLimit', 5, ' s (0 = none)')}
+        <label>Wrap-around <select data-rule="wrapAround"><option value="">on</option><option value="off">off (walls)</option></select></label>
+        <label>Starting item <select data-rule="startingItem"><option value="">none</option>${ITEMS.map((d) => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>
+        <label>Item level <select data-rule="startingItemLevel">${Array.from({ length: C.items.ITEM_MAX_LEVEL }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select></label>
+        <div class="ed-mods"></div>
+        <label>Add modifier <select data-rule="addModifier"><option value="">…</option>${MODIFIERS.map((m) => `<option value="${m.id}">${m.icon} ${esc(m.name)}</option>`).join('')}</select></label>
+        <button type="button" data-act="resetRules">Reset rules to defaults</button>
+      </section>`;
+  }
+
+  /** A rules input changed: rebuild the rules (clamped by the loader's rules). */
+  onRuleInput(el) {
+    const key = el.dataset.rule;
+    const rules = JSON.parse(JSON.stringify(this.level.rules ?? {}));
+    if (key === 'wrapAround') {
+      if (el.value === 'off') rules.wrapAround = false;
+      else delete rules.wrapAround;
+    } else if (key === 'startingItem') {
+      if (el.value) rules.startingItem = { id: el.value, level: Number(this.$('[data-rule=startingItemLevel]').value) || 1 };
+      else delete rules.startingItem;
+    } else if (key === 'startingItemLevel') {
+      if (rules.startingItem) rules.startingItem.level = Number(el.value);
+    } else if (key === 'addModifier') {
+      if (!el.value) return;
+      const list = rules.startingModifiers ?? [];
+      const have = list.find((m) => m.id === el.value);
+      if (have) have.stacks++;
+      else list.push({ id: el.value, stacks: 1 });
+      rules.startingModifiers = list;
+      el.value = '';
+    } else if (RULES[key]?.range) {
+      if (el.value === '') delete rules[key];
+      else rules[key] = Number(el.value);
+    }
+    this.doc.change((lv) => (lv.rules = sanitizeRules(rules)));
+    this.changed();
+  }
+
+  removeStartingModifier(id) {
+    this.doc.change((lv) => {
+      const list = (lv.rules.startingModifiers ?? []).filter((m) => m.id !== id);
+      lv.rules = sanitizeRules({ ...lv.rules, startingModifiers: list });
+    });
+    this.changed();
+  }
+
+  syncRules() {
+    const r = this.level.rules ?? {};
+    for (const el of this.ui.querySelectorAll('[data-rule]')) {
+      if (document.activeElement === el) continue;
+      const key = el.dataset.rule;
+      if (RULES[key]?.range) el.value = key in r ? r[key] : '';
+      else if (key === 'wrapAround') el.value = r.wrapAround === false ? 'off' : '';
+      else if (key === 'startingItem') el.value = r.startingItem?.id ?? '';
+      else if (key === 'startingItemLevel') el.value = String(r.startingItem?.level ?? 1);
+    }
+    this.$('.ed-mods').innerHTML = (r.startingModifiers ?? [])
+      .map((m) => {
+        const def = MODIFIERS.find((d) => d.id === m.id);
+        return `<span class="ed-mod" title="${esc(def?.describe(m.stacks) ?? '')}">${def?.icon ?? ''} ${esc(def?.name ?? m.id)}${m.stacks > 1 ? ` ×${m.stacks}` : ''}<button type="button" data-unmod="${m.id}" title="Remove">✕</button></span>`;
+      })
+      .join('');
+    const n = changedRules(this.level).length;
+    this.$('.ed-rcount').textContent = n ? `(${n} custom)` : '';
+  }
+
+  // --- Test play (10c) ----------------------------------------------------------------
+
+  /**
+   * Play the level right away (from the start, or from the cursor), in a frame
+   * over the editor: Esc in the game comes back to exactly this state.
+   */
+  startTest(fromCursor) {
+    if (this.testFrame) return;
+    const blocking = (this.warnings ?? []).filter((w) => w.blocking);
+    if (blocking.length) {
+      this.toast(`Fix the red problems first: ${blocking[0].platform >= 0 ? `platform ${blocking[0].platform + 1} ` : ''}${blocking[0].message}`);
+      return;
+    }
+    let level;
+    try {
+      level = parseLevel(this.level).level;
+    } catch (err) {
+      this.toast(err instanceof LevelError ? err.message : 'This level can’t be played yet');
+      return;
+    }
+    const from = fromCursor ? this.snapped({ x: this.mouse.x, y: this.mouse.y }) : null;
+    if (!save('editorTest', { level, from })) {
+      this.toast("Couldn't start the test (no storage on this device)");
+      return;
+    }
+    this.saveDraft();
+    const f = document.createElement('iframe');
+    f.className = 'ed-test';
+    f.src = `${location.pathname}?test=1`;
+    f.title = 'Test play';
+    document.body.appendChild(f);
+    f.addEventListener('load', () => f.contentWindow?.focus());
+    this.testFrame = f;
+  }
+
+  endTest() {
+    this.testFrame?.remove();
+    this.testFrame = null;
+    window.focus();
+    this.dirty = true;
+  }
+
+  // --- My levels & sharing (10c) ---------------------------------------------------------
+
+  myLevels() {
+    return load('myLevels', {});
+  }
+
+  /** Save the working level into My levels (as itself, or a new entry). */
+  saveToMyLevels() {
+    const all = this.myLevels();
+    this.localId ??= globalThis.crypto?.randomUUID?.() ?? `lv-${Date.now().toString(36)}`;
+    all[this.localId] = { level: this.level, savedAt: Date.now() };
+    if (save('myLevels', all)) {
+      save('editorDraftId', this.localId);
+      this.toast(`Saved "${this.level.name}" to My levels`);
+    } else this.toast("Couldn't save: this device's storage may be full");
+  }
+
+  /** Put a level into the editor (undoable), as a new My levels entry unless `id` is given. */
+  openLevel(level, id = null) {
+    this.doc.change((lv) => {
+      for (const k of Object.keys(lv)) delete lv[k];
+      Object.assign(lv, JSON.parse(JSON.stringify(level)));
+    });
+    this.localId = id;
+    save('editorDraftId', id);
+    this.selection.clear();
+    this.vertex = null;
+    this.fitView();
+    this.changed();
+  }
+
+  /** A dialog over the editor; returns its body element. */
+  modal(title, html) {
+    this.closeModal();
+    const m = document.createElement('div');
+    m.className = 'ed-modal';
+    m.innerHTML = `<div class="ed-modal-card"><div class="ed-modal-head"><h2>${esc(title)}</h2><button type="button" data-close title="Close (Esc)">✕</button></div><div class="ed-modal-body">${html}</div></div>`;
+    m.addEventListener('click', (e) => {
+      if (e.target === m || e.target.closest('[data-close]')) this.closeModal();
+    });
+    this.ui.appendChild(m);
+    this.modalEl = m;
+    return m.querySelector('.ed-modal-body');
+  }
+
+  closeModal() {
+    this.modalEl?.remove();
+    this.modalEl = null;
+  }
+
+  openMyLevels() {
+    const all = Object.entries(this.myLevels()).sort((a, b) => b[1].savedAt - a[1].savedAt);
+    const body = this.modal(
+      'My levels',
+      all.length
+        ? `<ul class="ed-mylevels">${all
+            .map(
+              ([id, e]) => `<li data-id="${esc(id)}"><span class="name">${esc(e.level.name)}${id === this.localId ? ' <small>(open)</small>' : ''}</span>
+              <small>${e.level.platforms.length} platforms · ${new Date(e.savedAt).toLocaleString()}</small>
+              <span class="ed-row"><button type="button" data-my="open">Open</button><button type="button" data-my="play">Play</button><button type="button" data-my="delete">Delete</button></span></li>`,
+            )
+            .join('')}</ul>`
+        : '<p class="ed-dim">Nothing saved yet. Use Save to keep the level you are working on.</p>',
+    );
+    body.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-my]')?.dataset.my;
+      const id = e.target.closest('[data-id]')?.dataset.id;
+      if (!act || !id) return;
+      const entry = this.myLevels()[id];
+      if (!entry) return;
+      if (act === 'open') {
+        this.openLevel(entry.level, id);
+        this.closeModal();
+      } else if (act === 'play') {
+        location.href = levelLink(entry.level);
+      } else if (act === 'delete' && window.confirm(`Delete "${entry.level.name}" from My levels? This can't be undone.`)) {
+        const left = this.myLevels();
+        delete left[id];
+        save('myLevels', left);
+        if (id === this.localId) {
+          this.localId = null;
+          save('editorDraftId', null);
+        }
+        this.openMyLevels();
+      }
+    });
+  }
+
+  openShare() {
+    const code = encodeLevelCode(this.level);
+    const link = levelLink(this.level);
+    const body = this.modal(
+      'Share & import',
+      `<h3>Share "${esc(this.level.name)}"</h3>
+       <label class="ed-block">Link (opens the level in the game)<input readonly value="${esc(link)}" data-share="link" /></label>
+       ${link.length > 8000 ? '<p class="ed-warn">This link is long: some chat apps cut long links. The code or the .json file always work.</p>' : ''}
+       <div class="ed-row"><button type="button" data-share="copyLink">Copy link</button><button type="button" data-share="copyCode">Copy code</button><button type="button" data-share="download">Download .json</button></div>
+       <small class="ed-dim">Code: ${code.length} characters</small>
+       <h3>Import a level</h3>
+       <textarea data-share="paste" rows="3" placeholder="Paste a level code or link"></textarea>
+       <div class="ed-row"><button type="button" data-share="import">Open pasted level</button><label class="ed-file">Open a .json file<input type="file" accept=".json,application/json" data-share="file" /></label></div>
+       <p class="ed-share-msg"></p>`,
+    );
+    const msg = (t, bad = false) => {
+      const el = body.querySelector('.ed-share-msg');
+      el.textContent = t;
+      el.classList.toggle('bad', bad);
+    };
+    const copy = async (text, what) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        msg(`${what} copied`);
+      } catch {
+        window.prompt(`Copy the ${what.toLowerCase()}:`, text);
+      }
+    };
+    const open = (fn) => {
+      try {
+        const { level, warnings } = fn();
+        this.openLevel(level);
+        this.closeModal();
+        this.toast(warnings.length ? `Opened "${level.name}" (${warnings.length} thing${warnings.length > 1 ? 's' : ''} fixed: ${warnings[0]})` : `Opened "${level.name}"`);
+      } catch (err) {
+        msg(err instanceof LevelError ? err.message : `That didn't work: ${err.message}`, true);
+      }
+    };
+    body.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-share]')?.dataset.share;
+      if (act === 'copyLink') copy(link, 'Link');
+      if (act === 'copyCode') copy(code, 'Code');
+      if (act === 'download') {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(this.level, null, 2)], { type: 'application/json' }));
+        a.download = levelFileName(this.level);
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+      if (act === 'import') open(() => decodeLevelCode(body.querySelector('[data-share=paste]').value));
+    });
+    body.querySelector('[data-share=file]').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (file.size > C.editor.LEVEL_MAX_BYTES) return msg(`That file is too big (max ${Math.round(C.editor.LEVEL_MAX_BYTES / 1000)} kB)`, true);
+      const text = await file.text();
+      open(() => parseLevel(text));
+    });
   }
 
   // --- Input ----------------------------------------------------------------------
@@ -647,6 +959,9 @@ export class LevelEditor {
       this.selection = new Set(this.level.platforms.map((_, i) => i));
       this.changed(false);
     } else if (ctrl) return;
+    else if (k === 'Escape' && this.modalEl) this.closeModal();
+    else if (this.modalEl) return; // a dialog is open: keys belong to it
+    else if (k === 'KeyP') this.startTest(e.shiftKey);
     else if (TOOL_KEYS[k]) this.setTool(TOOL_KEYS[k]);
     else if (k === 'KeyN') {
       this.snap = !this.snap;

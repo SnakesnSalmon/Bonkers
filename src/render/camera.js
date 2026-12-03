@@ -19,7 +19,7 @@ export class Camera {
   }
 
   snap(ballX, ballY) {
-    this.x = wrapX(ballX);
+    this.x = C.world.WRAP_AROUND ? wrapX(ballX) : ballX;
     this.y = this.targetY(ballY, 0);
   }
 
@@ -28,7 +28,7 @@ export class Camera {
     // CAMERA_SMOOTHING is "fraction closed per 1/60 s"; convert to this frame.
     const s = Math.min(1, Math.max(0, C.camera.CAMERA_SMOOTHING));
     const k = 1 - Math.pow(1 - s, dt * 60);
-    this.x = wrapX(this.x + wrapDelta(ballX - this.x) * k);
+    this.x = C.world.WRAP_AROUND ? wrapX(this.x + wrapDelta(ballX - this.x) * k) : this.x + (ballX - this.x) * k;
     this.y += (this.targetY(ballY, vy) - this.y) * k;
   }
 
