@@ -342,3 +342,34 @@ export function buildBlock(x0, x1, top, thickness) {
   ];
   return { outline, parts: [outline], type: 'block', count: 1, top: [[x0, top], [x1, top]], bounds: bounds(outline) };
 }
+
+/**
+ * Level editor presets: one primitive of the given type (block, wedge, hump,
+ * roof, irregular, triangle) with its top from (x0, top) to (x1, top),
+ * `thickness` deep. Same shapes the generator uses. Returns a CCW outline.
+ */
+export function primitiveOutline(type, rng, x0, x1, top, thickness) {
+  const vertexCount = rng.int(C.platforms.VERTEX_COUNT_RANGE[0], C.platforms.VERTEX_COUNT_RANGE[1]);
+  const line = topPolyline(type, rng, x0, x1, top, top, vertexCount, null);
+  return ensureCCW(line.concat(bottomVertices(type, rng, line, thickness, vertexCount)));
+}
+
+/**
+ * Level editor "Combine": the union of overlapping outlines, cleaned up like
+ * generated platforms (near-duplicate and collinear corners removed, notches
+ * narrower than the ball filled). null if they don't form one piece.
+ */
+export function mergeOutlines(outlines) {
+  let result;
+  try {
+    result = polygonClipping.union(...outlines.map((o) => toRing(ensureCCW(o))));
+  } catch {
+    return null;
+  }
+  if (result.length !== 1) return null;
+  let outline = ensureCCW(result[0][0].slice(0, -1));
+  outline = simplify(outline, 0.06, 0.02);
+  outline = fillNotchesAndSpikes(outline, C.ball.BALL_DIAMETER * C.platforms.NOTCH_MIN_FACTOR);
+  outline = ensureCCW(simplify(outline, 0.06, 0.02));
+  return outline.length >= 3 && isSimplePolygon(outline) ? outline : null;
+}

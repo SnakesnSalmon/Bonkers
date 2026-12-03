@@ -8,6 +8,7 @@
  *   ?level=test      the hand-made test level
  *   ?run=<code>      watch a recorded run (replay/runs.js share code)
  *   ?party=CODE      a party (lobby, then races in this same page); ?party=new creates one
+ *   ?editor          the level editor
  *
  * Each page load runs one game. Physics always advances in FIXED_TIMESTEP
  * steps (deterministic); rendering runs at the display rate and interpolates
@@ -39,6 +40,7 @@ import { GameEvents } from './ui/events.js';
 import { connectParty, forgetParty } from './party/net.js';
 import { Lobby } from './party/lobby.js';
 import { PartyRace } from './party/race.js';
+import { LevelEditor } from './editor/editor.js';
 
 const canvas = document.getElementById('game');
 const uiRoot = document.getElementById('ui');
@@ -59,7 +61,9 @@ const goToMenu = () => {
   location.search = '';
 };
 
-if (params.has('party')) {
+if (params.has('editor')) {
+  window.bonkers = { editor: new LevelEditor(canvas, uiRoot, { onMenu: goToMenu }), CONFIG: C };
+} else if (params.has('party')) {
   runParty(params.get('party'));
 } else if (params.has('run')) {
   // Watch a recorded run.

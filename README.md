@@ -340,6 +340,24 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
   bit against the old path.
 - The game's own stage width (240) is always allowed; `RULE_STAGE_WIDTH_RANGE`
   (30-150) limits only widths a creator picks.
+- **10b, editor core** (main menu → Level editor, or `?editor`; `src/editor/`):
+  `model.js` is the document (the level, undo/redo up to `EDITOR_UNDO_LIMIT`,
+  shape operations, live geometry warnings; no DOM), `editor.js` the view and
+  input. Pan with the middle mouse, the right mouse or Space + drag; zoom with
+  the wheel. The stage shows its wrap edges and a faint copy of each platform
+  across them. Tools: **V** select (Shift+click / box-drag for several; drag to
+  move; round handle rotates, snapping to `EDITOR_ANGLE_SNAP` with snap on or
+  Shift; corner handles scale; with one platform selected drag its corners,
+  double-click an edge to add one, Delete removes the picked corner), **D** draw
+  (click corners; click the first or Enter to close), **B** preset (the
+  generator's block, wedge, hump, roof, irregular, triangle), **S** start, **F**
+  goal (drag its ends to resize). **N** toggles grid snap (`EDITOR_GRID_SIZE`),
+  **M** combines overlapping platforms (the generator's union + cleanup), Ctrl+Z /
+  Ctrl+Y, Ctrl+C / Ctrl+V / Ctrl+D, arrows nudge. The panel sets the surface type
+  (every type in `SURFACE_TYPES` is listed), the stage size, and lists warnings
+  (crossing edges, too many corners, gaps or spikes narrower than the ball,
+  outside the stage); bad shapes are outlined red. The draft autosaves on this
+  device every `EDITOR_AUTOSAVE_INTERVAL` seconds.
 
 ## Design notes (Milestone 8)
 

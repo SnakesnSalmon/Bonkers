@@ -41,6 +41,7 @@ export class Menu {
               <button type="button" data-cmd="party-join">Join</button>
             </div>
           </div>
+          <button type="button" data-cmd="editor">Level editor <small>build your own levels</small></button>
           <button type="button" data-cmd="settings">Settings</button>
         </div>
         <div class="menu-replays" hidden></div>
@@ -111,6 +112,7 @@ export class Menu {
         if (!$('.menu-party').hidden) $('input[name=party]').focus();
       }
       if (cmd === 'party-new') location.search = 'party=new';
+      if (cmd === 'editor') location.search = 'editor';
       if (cmd === 'party-join') joinParty();
       const watch = e.target.closest('[data-watch]')?.dataset.watch;
       if (watch) location.search = `run=${watch}`;
