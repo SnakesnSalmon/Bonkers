@@ -11,6 +11,7 @@
  *   ?editor          the level editor
  *   ?level=<code>    play a shared custom level (level/share.js); ?level=test is the old test level
  *   ?test=1          the editor's test play (the level comes from this device; Esc returns)
+ *   ?levelId=<id>    play a published (online) level (online/levels.js)
  *
  * Each page load runs one game. Physics always advances in FIXED_TIMESTEP
  * steps (deterministic); rendering runs at the display rate and interpolates
@@ -44,7 +45,9 @@ import { Lobby } from './party/lobby.js';
 import { PartyRace } from './party/race.js';
 import { LevelEditor } from './editor/editor.js';
 import { LevelMode } from './modes/levelMode.js';
-import { decodeLevelCode } from './level/share.js';
+import { decodeLevelCode, levelHash } from './level/share.js';
+import { getClient, onlineConfigured, returningFromSignIn } from './online/supabase.js';
+import { fetchLevel, recordClear, recordPlay } from './online/levels.js';
 import { parseLevel } from './level/format.js';
 import { load } from './core/storage.js';
 
@@ -66,6 +69,9 @@ const goToInfinite = (seed) => {
 const goToMenu = () => {
   location.search = '';
 };
+
+// Back from an email sign-in link: let the online code read the session from the address.
+if (onlineConfigured() && returningFromSignIn()) getClient().catch((err) => console.warn('[bonkers] sign-in', err));
 
 if (params.has('editor')) {
   window.bonkers = { editor: new LevelEditor(canvas, uiRoot, { onMenu: goToMenu }), CONFIG: C };
@@ -100,6 +106,24 @@ if (params.has('editor')) {
     uiRoot.querySelector('p').textContent = `That level link doesn't work: ${err.message}`;
     uiRoot.querySelector('button').addEventListener('click', goToMenu);
   }
+} else if (params.has('levelId')) {
+  // A published level.
+  canvas.hidden = true;
+  const panel = showPanel('Loading the level…');
+  getClient()
+    .then((client) => {
+      if (!client) throw new Error("Online levels aren't set up in this copy of the game.");
+      return fetchLevel(client, params.get('levelId')).then(({ level, version }) => {
+        panel.remove();
+        canvas.hidden = false;
+        recordPlay(client, level.id);
+        runGame(null, null, { level, online: { client, id: level.id, version } });
+      });
+    })
+    .catch((err) => {
+      panel.remove();
+      showPanel(`That level can't be opened: ${err.message}`, true);
+    });
 } else if (params.has('infinite') && !params.get('seed')) {
   goToInfinite(); // give the run a seed in the URL (so it can be replayed/shared)
 } else if (params.has('seed') || params.has('daily') || params.has('infinite') || params.get('level') === 'test') {
@@ -189,7 +213,7 @@ async function runParty(code) {
 /**
  * @param {object|null} replay  a recording to watch instead of playing
  * @param {{room: object, onLeave: () => void}|null} party  a party race (party/race.js)
- * @param {{level: object, from?: object, test?: boolean, onExit?: () => void}|null} custom  a custom level
+ * @param {{level: object, from?: object, test?: boolean, onExit?: () => void, online?: {client: object, id: string, version: number}}|null} custom  a custom level (online: a published one)
  */
 function runGame(replay = null, party = null, custom = null) {
   // Esc / ☰ leave to the menu, or (editor test play) back to the editor.
@@ -241,7 +265,7 @@ function runGame(replay = null, party = null, custom = null) {
   // watched or shared, and a ranked result goes to the leaderboard.
   // (Party runs are recorded too, but never ranked: boardFor('party') is null.)
   const runKind = party ? 'party' : mode.name === 'infinite' ? 'infinite' : mode.daily ? 'daily' : mode.name;
-  const newRecorder = () => new RunRecorder({ mode: runKind, seed: mode.seed ?? '', name: profile.name, color: profile.color });
+  const newRecorder = () => new RunRecorder({ mode: runKind, seed: mode.seed ?? '', name: profile.name, color: profile.color, level: custom ? levelHash(custom.level) : undefined });
   let recorder = replay ? null : newRecorder();
   let lastRun = null; // recording of the attempt that just ended
   let lastRunAttempt = -1;
@@ -264,11 +288,27 @@ function runGame(replay = null, party = null, custom = null) {
     if (!ended) return;
     lastRunAttempt = game.attempt;
     lastRun = recorder.finish(runResult(game), !!game.mode.usedDebug);
+    if (custom && game.mode.goalReached) customLevelCleared(lastRun);
     if (rankable(lastRun)) {
       encodeRunCode(lastRun)
         .then((code) => leaderboard.submit(lastRun, code))
         .catch((err) => console.warn('[bonkers] could not save the run', err));
     }
+  }
+  /** A custom level was finished: the editor's test play reports a clear that counts for publishing. */
+  function customLevelCleared(rec) {
+    if (custom.online) recordClear(custom.online.client, custom.online.id);
+    if (!custom.test) return;
+    if (custom.from || rec.debug || rec.config === 'tuned') {
+      hud.toast(custom.from ? 'Cleared from the cursor: play from the start to publish' : "Debug or tuning used: this clear can't be used to publish");
+      return;
+    }
+    encodeRunCode(rec)
+      .then((run) => {
+        window.parent.postMessage({ type: 'bonkers-test-clear', hash: rec.level, time: rec.result.time, run }, location.origin);
+        hud.toast('Cleared! This level can be published now');
+      })
+      .catch((err) => console.warn('[bonkers] could not record the clear', err));
   }
   const runUrl = (code) => `${location.origin}${location.pathname}?run=${code}`;
   hud.onRunAction = async (action) => {

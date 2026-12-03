@@ -28,6 +28,26 @@ export function decodeLevelCode(input) {
   return parseLevel(text);
 }
 
+/**
+ * A short fingerprint of what a level PLAYS like (rules, size, start, goal,
+ * platforms; not its name, description, author or id). A clear in test play
+ * counts for publishing only while the level still has the same hash, and
+ * recordings name the level they were made on by it.
+ * @param {object} level  a checked level (parseLevel)
+ */
+export function levelHash(level) {
+  const { formatVersion, rules, stageWidth, stageHeight, start, goal, platforms } = level;
+  const text = JSON.stringify([formatVersion, rules ?? {}, stageWidth, stageHeight, start, goal, platforms]);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
 /** A link that opens the level in the game. */
 export function levelLink(level, base = `${location.origin}${location.pathname}`) {
   return `${base}?level=${encodeLevelCode(level)}`;

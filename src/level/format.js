@@ -35,7 +35,8 @@ const E = () => C.editor;
 const R = () => C.levelRules;
 
 /** Looks-only platform kinds a level may use. */
-const KINDS = ['normal', 'start', 'side', 'runway', 'shortcut'];
+export const LEVEL_KINDS = ['normal', 'start', 'side', 'runway', 'shortcut'];
+const KINDS = LEVEL_KINDS;
 
 /**
  * Per-level rules: key -> how to read and clamp it, and the game's default.

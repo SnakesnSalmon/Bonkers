@@ -160,6 +160,62 @@ Then point the game at it: in `src/config.js` set
 `'wss://<your-app>.fly.dev'`) and re-publish the static game (GitHub Pages /
 itch.io). Pages served over https need the `wss://` address.
 
+## Online levels (Supabase)
+
+Publishing and (from 10e) browsing levels use a free Supabase project: a
+Postgres database plus sign-in. The party server isn't used for this because
+it has no database, and free Render services lose their files when they sleep.
+Playing and sharing levels by link or code work without any of this.
+
+1. **Create the project.** Sign up at supabase.com, then New project. Pick a
+   name and a region near your players, and set a database password (keep it
+   somewhere; the game doesn't need it). Wait until the project is ready.
+2. **Create the tables.** Open SQL Editor, then New query. Paste the whole of
+   [supabase/schema.sql](supabase/schema.sql) and click Run. It should report
+   *Success. No rows returned*. Running it again later is safe: do that
+   whenever a game update changes the file (it's built from `config.js` with
+   `npm run supabase-sql`).
+3. **Set up sign-in.**
+   - **Authentication → Sign In / Providers → Email:** leave it enabled (it is
+     by default).
+   - **Authentication → URL Configuration:**
+     - Set **Site URL** to where the game lives, e.g.
+       `https://snakesnsalmon.github.io/Bonkers/`.
+     - Under **Redirect URLs**, add `http://localhost:5173/**` and the same
+       address with `**` on the end, e.g.
+       `https://snakesnsalmon.github.io/Bonkers/**`. Sign-in links can only
+       return to these addresses.
+   - Supabase's built-in email sender only sends a few sign-in emails per
+     hour. That's fine to start with. For more, add your own SMTP server
+     under Authentication → Emails → SMTP Settings.
+4. **Connect the game.**
+   - Copy the **Project URL** (Project Settings → Data API, or the Connect
+     button), e.g. `https://abcdefgh.supabase.co`.
+   - Copy the **Publishable key** (Project Settings → API Keys,
+     `sb_publishable_...`; the legacy *anon* key works too).
+   - Put both in `src/config.js` → `online.SUPABASE_URL` and
+     `online.SUPABASE_ANON_KEY`, then commit and push.
+   - Both are meant to be public. **Never** put the *secret* or *service_role*
+     key in the game. Row level security in the database decides what each
+     player may do.
+5. **Make yourself an admin** (for moderation in 10e). Sign in once in the game
+   (editor → Publish → email link), then run this in the SQL Editor with your
+   own address:
+
+   ```sql
+   insert into private.admins (user_id) select id from auth.users where email = 'you@example.com';
+   ```
+
+6. **Optional: Google sign-in.**
+   - Authentication → Sign In / Providers → Google. It needs an OAuth client
+     from Google Cloud; the page links to Supabase's guide.
+   - Then set `online.ONLINE_GOOGLE_SIGN_IN` to `true`.
+
+Free projects pause after about a week with no use; open the dashboard to
+wake one up. If publishing says *permission denied* or *relation does not
+exist*, check Project Settings → Data API: the Data API must be on, with
+`public` among the exposed schemas.
+
 ## Project layout
 
 ```
@@ -382,6 +438,36 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
     - Import takes a pasted code or link, or a .json file.
     - Everything goes through `parseLevel`, so broken or hostile input gets a
       clear message instead of a crash.
+- **10d, accounts and publishing** (setup: *Online levels* above):
+  - `online/supabase.js` loads the Supabase SDK (`vendor/supabase.js`) only
+    when an online feature is used. Sign-in is an email link (or Google); the
+    session is kept under `bonkers.auth`.
+  - **Publish** (editor top bar) needs a sign-in and a clear of the level in
+    test play, from the start (not from the cursor), with no debug flight,
+    perk menu or tuning.
+    - Test play records every attempt. A clear is sent back to the editor as
+      `{hash, time, run}`.
+    - It counts only while `levelHash` (rules, size, start, goal, platforms;
+      not the name or description) is unchanged.
+    - The time and the input recording are uploaded with the level.
+      `verifyRun(rec, {level})` replays a level recording; its config hash is
+      taken with the level's rules applied, so it also proves the rules.
+  - **Publishing again** from the same My levels entry updates that online level.
+    The version goes up and its leaderboard starts over; old times are kept
+    under their version.
+  - **The database is the real gatekeeper** (`supabase/schema.sql`, built from
+    `config.js` by `tools/supabase-sql.mjs`):
+    - It repeats the loader's checks in SQL: sizes, ranges, known ids, and
+      outlines that have area and don't cross.
+    - It applies the word filter to names and descriptions, and the daily
+      upload limit (deleting a level doesn't refund it).
+    - Players can't set counters, status or version.
+    - Row level security: anyone reads published levels; only the author
+      edits or deletes theirs. Likes and reports are one per player, and
+      enough reports hide a level.
+    - `tests/supabase.test.mjs` runs all of it in PGlite (Postgres in
+      WebAssembly, a dev-only dependency).
+  - `?levelId=<id>` plays a published level and counts plays and clears.
 
 ## Design notes (Milestone 8)
 

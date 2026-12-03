@@ -41,6 +41,7 @@ export class LevelMode {
     this.startTick = null;
     this.finishTick = null;
     this.timeUp = false;
+    this.usedDebug = false; // debug flight / perk menu: not a real clear (can't be published)
   }
 
   get timeLimit() {
@@ -91,6 +92,7 @@ export class LevelMode {
       this.startTick = game.tickCount;
     }
     if (player.dead || this.goalReached) return;
+    if (player.flying) this.usedDebug = true;
     if (player.grounded && player.groundPlatform?.kind === 'goal' && !player.flying) {
       this.goalReached = true;
       this.finishTick = game.tickCount;

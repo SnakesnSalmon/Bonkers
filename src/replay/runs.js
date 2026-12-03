@@ -9,9 +9,13 @@
  * Infinite: the end of the run).
  *
  * Recording format (JSON, version RUN_VERSION):
- *   { v, mode: 'stage'|'daily'|'infinite'|'test', seed, config (gameplay config hash),
+ *   { v, mode: 'stage'|'daily'|'infinite'|'test'|'level', seed, config (gameplay config hash),
  *     ticks, frames (run-length encoded input, base64url), perks: [[tick, index], ...],
- *     result: {time} | {depth}, name, color, date, debug (debug flight/perk menu used) }
+ *     result: {time} | {depth}, name, color, date, debug (debug flight/perk menu used),
+ *     level? (custom levels: levelHash of the level it was played on) }
+ * A custom level's recording replays only with that level (opts.level), and
+ * its config hash is taken with the level's rules applied, so it also proves
+ * the rules matched.
  * Share codes: "r1." + base64url(deflate(JSON)); URL ?run=<code>.
  *
  * Headless and DOM-free (except encodeRunCode/decodeRunCode, which use the
@@ -23,6 +27,8 @@ import { emptyFrame } from '../input/input.js';
 import { StageMode } from '../modes/stageMode.js';
 import { InfiniteMode } from '../modes/infiniteMode.js';
 import { TestMode } from '../modes/testMode.js';
+import { LevelMode } from '../modes/levelMode.js';
+import { levelHash } from '../level/share.js';
 
 export const RUN_VERSION = 2; // 2: perk cards seeded per popup (Milestone 8)
 
@@ -179,14 +185,22 @@ export class RunRecorder {
       color: this.info.color ?? '',
       date: new Date().toISOString().slice(0, 10),
       debug: !!debug,
+      ...(this.info.level ? { level: this.info.level } : {}),
     };
   }
 }
 
 // --- Replaying -------------------------------------------------------------
 
-/** A fresh mode for a recording (in-thread generation for headless replays). */
+/**
+ * A fresh mode for a recording (in-thread generation for headless replays).
+ * @param {{worker?: boolean, level?: object}} [opts]  level: the custom level of a 'level' recording
+ */
 export function modeFor(rec, opts = {}) {
+  if (rec.mode === 'level') {
+    if (!opts.level) throw new Error('a level recording needs its level');
+    return new LevelMode(opts.level);
+  }
   if (rec.mode === 'infinite') return new InfiniteMode(rec.seed, { worker: opts.worker ?? false });
   if (rec.mode === 'daily') return new StageMode(rec.seed, { daily: true });
   if (rec.mode === 'test') return new TestMode();
@@ -243,12 +257,18 @@ export function runResult(game) {
  * Replay a recording headless from a new Game and return what it achieved.
  * @returns {{result:object, game:Game}}
  */
-export function replayRun(rec) {
-  const game = new Game(modeFor(rec, { worker: false }));
-  const pb = new RunPlayback(rec, game);
-  const none = new Set();
-  for (let f = pb.nextFrame(); f; f = pb.nextFrame()) game.tick(f, none);
-  return { result: runResult(game), game };
+export function replayRun(rec, opts = {}) {
+  const mode = modeFor(rec, { worker: false, level: opts.level });
+  try {
+    const game = new Game(mode);
+    const config = gameplayConfigHash(); // with a custom level's rules applied
+    const pb = new RunPlayback(rec, game);
+    const none = new Set();
+    for (let f = pb.nextFrame(); f; f = pb.nextFrame()) game.tick(f, none);
+    return { result: runResult(game), game, config };
+  } finally {
+    mode.dispose?.(); // a custom level puts the game's own rules back
+  }
 }
 
 /**
@@ -256,10 +276,12 @@ export function replayRun(rec) {
  * config required.) Exact: the simulation is deterministic.
  * @returns {{ok:boolean, reason?:string, result?:object}}
  */
-export function verifyRun(rec) {
+export function verifyRun(rec, opts = {}) {
   if (!rec || rec.v !== RUN_VERSION) return { ok: false, reason: 'version' };
-  if (rec.config !== gameplayConfigHash()) return { ok: false, reason: 'config' };
-  const { result } = replayRun(rec);
+  if (rec.mode === 'level' && (!opts.level || rec.level !== levelHash(opts.level))) return { ok: false, reason: 'level' };
+  if (rec.mode !== 'level' && rec.config !== gameplayConfigHash()) return { ok: false, reason: 'config' };
+  const { result, config } = replayRun(rec, opts);
+  if (rec.config !== config) return { ok: false, reason: 'config' };
   const claim = rec.result ?? {};
   if ('time' in claim) {
     if (result.time === null || result.time === undefined || Math.abs(result.time - claim.time) > 1e-9) return { ok: false, reason: 'time', result };

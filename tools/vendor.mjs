@@ -58,4 +58,9 @@ await copyFile(nm('lz-string/LICENSE'), vendor('licenses/lz-string.txt'));
 await copyFile(nm('@colyseus/sdk/dist/colyseus.js'), vendor('colyseus.js'));
 await copyFile(nm('@colyseus/sdk/LICENSE'), vendor('licenses/colyseus-sdk.txt'));
 
-console.log('Vendored planck, polygon-clipping (+splaytree, robust-predicates), poly-decomp, colyseus SDK, lz-string into vendor/');
+// Supabase browser SDK (online levels): a UMD bundle that defines globalThis.supabase
+// when loaded with a <script> tag (src/online/supabase.js loads it on demand).
+await copyFile(nm('@supabase/supabase-js/dist/umd/supabase.js'), vendor('supabase.js'));
+await copyFile(nm('@supabase/supabase-js/LICENSE'), vendor('licenses/supabase-js.txt'));
+
+console.log('Vendored planck, polygon-clipping (+splaytree, robust-predicates), poly-decomp, colyseus SDK, lz-string, supabase-js into vendor/');

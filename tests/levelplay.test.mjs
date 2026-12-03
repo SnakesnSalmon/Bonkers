@@ -122,3 +122,51 @@ test('goal: the timer stops there; a time limit ends the attempt', () => {
   assert.ok(timed.timeUp);
   timed.dispose();
 });
+
+test("a test-play clear is recorded on its level and verifies; another level or rules don't", async () => {
+  const { RunRecorder, runResult, verifyRun, encodeRunCode, decodeRunCode } = await import('../src/replay/runs.js');
+  const { levelHash } = await import('../src/level/share.js');
+  const lv = level({ gravity: 22 }, { platforms: [], goal: { x: 0, y: -10, width: 60 }, stageHeight: 10 });
+  const gravity = C.world.GRAVITY;
+  const mode = new LevelMode(lv, { test: true });
+  const g = new Game(mode);
+  const rec = new RunRecorder({ mode: 'level', seed: mode.seed, level: levelHash(lv) });
+  for (let i = 0; i < 600 && !mode.goalReached; i++) {
+    const f = { ...emptyFrame(), right: i < 20 };
+    g.tick(f, new Set());
+    rec.afterTick(g, f);
+  }
+  assert.ok(mode.goalReached);
+  const run = rec.finish(runResult(g));
+  mode.dispose();
+  assert.equal(run.level, levelHash(lv));
+  const back = await decodeRunCode(await encodeRunCode(run));
+  const ok = verifyRun(back, { level: lv });
+  assert.ok(ok.ok, `verifies (${ok.reason})`);
+  assert.equal(ok.result.time, run.result.time);
+  assert.equal(C.world.GRAVITY, gravity, 'verifying puts the game rules back');
+  assert.equal(verifyRun(back, { level: level({ gravity: 30 }, { platforms: [], goal: { x: 0, y: -10, width: 60 }, stageHeight: 10 }) }).reason, 'level');
+  assert.equal(verifyRun(back).reason, 'level', 'needs its level');
+  const renamed = { ...lv, name: 'Another name', description: 'x' };
+  assert.equal(levelHash(renamed), levelHash(lv), 'names and descriptions are not part of the hash');
+});
+
+test('publishing rules: a clear counts only for the same level; words are filtered', async () => {
+  const { publishProblems, uploadRow } = await import('../src/online/levels.js');
+  const { levelHash } = await import('../src/level/share.js');
+  const lv = level();
+  assert.match(publishProblems(lv, null, 'Ann').problems.join(' '), /test play/);
+  const clear = { hash: levelHash(lv), time: 2.5, run: 'r1.x' };
+  assert.deepEqual(publishProblems(lv, clear, 'Ann').problems, []);
+  assert.deepEqual(publishProblems({ ...lv, name: 'Renamed' }, clear, 'Ann').problems, [], 'renaming keeps the clear');
+  const moved = JSON.parse(JSON.stringify(lv));
+  moved.platforms[0].points[0][0] -= 1;
+  assert.match(publishProblems(moved, clear, 'Ann').problems.join(' '), /test play/, 'a changed level needs a new clear');
+  assert.match(publishProblems({ ...lv, rules: { gravity: 25 } }, clear, 'Ann').problems.join(' '), /test play/, 'changed rules too');
+  assert.match(publishProblems({ ...lv, name: 'Shit level' }, clear, 'Ann').problems.join(' '), /isn’t allowed/);
+  assert.match(publishProblems(lv, clear, 'fucker').problems.join(' '), /Your name/);
+  const row = uploadRow({ ...lv, id: 'abc' }, { name: 'Ann', time: 2.5, run: 'r1.x' });
+  assert.equal(row.level_json.id, undefined);
+  assert.equal(row.level_json.author, 'Ann');
+  assert.deepEqual([row.author_name, row.creator_time, row.creator_run], ['Ann', 2.5, 'r1.x']);
+});

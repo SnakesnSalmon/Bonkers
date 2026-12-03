@@ -1756,3 +1756,39 @@ body.touch-ui .hud-hint {
 .ed-mylevels .name {
   font-weight: 800;
 }
+
+/* Publish dialog (Milestone 10d) */
+.ed-checks {
+  list-style: none;
+  margin: 4px 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ed-checks li.ok {
+  color: #7dffb0;
+}
+.ed-checks li.bad {
+  color: #ffb36b;
+}
+.ed-checks button {
+  margin-left: 6px;
+}
+.ed-modal-body input[type='email'] {
+  flex: 1;
+  min-width: 180px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+.ed-modal-body button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.ed-modal-body .ed-play {
+  border-color: #7dffb0;
+  color: #b8ffd5;
+}

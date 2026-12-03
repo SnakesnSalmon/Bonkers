@@ -29,6 +29,7 @@ import { LevelError, RULES, changedRules, parseLevel, sanitizeRules, stageWidthO
 import { decodeLevelCode, encodeLevelCode, levelFileName, levelLink } from '../level/share.js';
 import { MODIFIERS } from '../modifiers/definitions.js';
 import { ITEMS } from '../items/definitions.js';
+import { afterSignInLink, openPublish, rememberClear } from './publish.js';
 import { EditorDoc, PRESETS, geometryWarnings, newLevel, polyBounds, selectionCenter, snapTo } from './model.js';
 
 const DEG = Math.PI / 180;
@@ -109,6 +110,7 @@ export class LevelEditor {
         <button type="button" data-act="save" title="Save to My levels">Save</button>
         <button type="button" data-act="mylevels" title="Your saved levels">My levels</button>
         <button type="button" data-act="share" title="Share code, link, .json; import">Share</button>
+        <button type="button" data-act="publish" title="Publish online (needs a clear in test play)">Publish</button>
         <button type="button" data-act="new" title="Start a new level">New</button>
         <span class="ed-saved"></span>
       </div>
@@ -216,8 +218,11 @@ export class LevelEditor {
     window.addEventListener('beforeunload', () => this.saveDraft());
     // Test play ended (Esc in the game frame).
     window.addEventListener('message', (e) => {
-      if (e.origin === location.origin && e.data?.type === 'bonkers-test-exit') this.endTest();
+      if (e.origin !== location.origin) return;
+      if (e.data?.type === 'bonkers-test-exit') this.endTest();
+      if (e.data?.type === 'bonkers-test-clear') rememberClear(this, e.data);
     });
+    afterSignInLink(this);
   }
 
   resize() {
@@ -376,6 +381,9 @@ export class LevelEditor {
         break;
       case 'share':
         this.openShare();
+        break;
+      case 'publish':
+        openPublish(this);
         break;
       case 'resetRules':
         doc.change((lv) => (lv.rules = {}));
@@ -578,14 +586,28 @@ export class LevelEditor {
   }
 
   /** Save the working level into My levels (as itself, or a new entry). */
-  saveToMyLevels() {
+  saveToMyLevels(quiet = false) {
     const all = this.myLevels();
     this.localId ??= globalThis.crypto?.randomUUID?.() ?? `lv-${Date.now().toString(36)}`;
-    all[this.localId] = { level: this.level, savedAt: Date.now() };
-    if (save('myLevels', all)) {
+    all[this.localId] = { ...all[this.localId], level: this.level, savedAt: Date.now() };
+    const ok = save('myLevels', all);
+    if (ok) {
       save('editorDraftId', this.localId);
-      this.toast(`Saved "${this.level.name}" to My levels`);
+      if (!quiet) this.toast(`Saved "${this.level.name}" to My levels`);
     } else this.toast("Couldn't save: this device's storage may be full");
+    return ok;
+  }
+
+  /** The online level published from this My levels entry (null: not published). */
+  onlineId() {
+    return (this.localId && this.myLevels()[this.localId]?.onlineId) || null;
+  }
+
+  setOnlineId(id) {
+    const all = this.myLevels();
+    if (!this.localId || !all[this.localId]) return;
+    all[this.localId].onlineId = id;
+    save('myLevels', all);
   }
 
   /** Put a level into the editor (undoable), as a new My levels entry unless `id` is given. */
@@ -628,7 +650,7 @@ export class LevelEditor {
       all.length
         ? `<ul class="ed-mylevels">${all
             .map(
-              ([id, e]) => `<li data-id="${esc(id)}"><span class="name">${esc(e.level.name)}${id === this.localId ? ' <small>(open)</small>' : ''}</span>
+              ([id, e]) => `<li data-id="${esc(id)}"><span class="name">${esc(e.level.name)}${id === this.localId ? ' <small>(open)</small>' : ''}${e.onlineId ? ' <small>· published</small>' : ''}</span>
               <small>${e.level.platforms.length} platforms · ${new Date(e.savedAt).toLocaleString()}</small>
               <span class="ed-row"><button type="button" data-my="open">Open</button><button type="button" data-my="play">Play</button><button type="button" data-my="delete">Delete</button></span></li>`,
             )
