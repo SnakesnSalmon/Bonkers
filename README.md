@@ -321,6 +321,26 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
   now runs only up to `EXACT_DECOMP_MAX_REFLEX` corners, and plain
   triangulation covers the rest.
 
+## Design notes (Milestone 10: level editor, in progress)
+
+See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g).
+
+- **10a, level format** (`src/level/format.js`): one versioned JSON shape for
+  every level: name, author, description, per-level rules,
+  stageWidth/stageHeight, start, goal, and platforms as plain outlines (+ surface
+  type, and a looks-only kind such as 'shortcut'). `parseLevel` takes a file or
+  share text and checks size, types, ranges, corner counts and shapes (no
+  crossing edges, some area), clamps rules into their `levelRules` ranges, drops
+  unknown entries with a warning, and rejects anything unusable with a clear
+  message. `migrateLevel` upgrades older `formatVersion`s first. `loadLevel`
+  makes the physics parts (convex split at load time) and the goal.
+- Generated stages now go through the same format and loader (`stageToLevel`).
+  They keep the generator's own convex split, so the same seed still gives
+  exactly the same stage: the tests compare platforms and a scripted run bit for
+  bit against the old path.
+- The game's own stage width (240) is always allowed; `RULE_STAGE_WIDTH_RANGE`
+  (30-150) limits only widths a creator picks.
+
 ## Design notes (Milestone 8)
 
 - **Rooms:** a party is one Colyseus room whose id is its code

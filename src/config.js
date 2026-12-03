@@ -387,6 +387,45 @@ export const CONFIG = {
   },
 
   // ===================================================================
+  // Level editor & level format (Milestone 10)
+  // ===================================================================
+  editor: {
+    LEVEL_FORMAT_VERSION: 1, // the level JSON format (level/format.js migrates older ones)
+    EDITOR_GRID_SIZE: 1,
+    EDITOR_ANGLE_SNAP: 15, // degrees
+    EDITOR_UNDO_LIMIT: 200,
+    EDITOR_MAX_PLATFORMS: 400,
+    EDITOR_MAX_VERTICES_PER_PLATFORM: 24,
+    EDITOR_MAX_STAGE_HEIGHT: 3000,
+    EDITOR_AUTOSAVE_INTERVAL: 10, // seconds
+    LEVEL_NAME_MAX_LENGTH: 40,
+    LEVEL_DESCRIPTION_MAX_LENGTH: 300,
+    LEVEL_MAX_BYTES: 200000, // (added) largest level file / share code the loader accepts
+  },
+
+  // Per-level rules a creator may change ([min, max]; values outside are clamped on load).
+  levelRules: {
+    RULE_GRAVITY_RANGE: [10, 60],
+    RULE_DEATH_IMPACT_SPEED_RANGE: [10, 60],
+    // The game's own STAGE_WIDTH is always allowed too (it is 240, above this
+    // range's max): the range only limits widths a creator picks.
+    RULE_STAGE_WIDTH_RANGE: [30, 150],
+    RULE_CONTROL_SPEED_CAP_RANGE: [6, 30],
+    RULE_GROUND_ACCELERATION_RANGE: [6, 40],
+    RULE_AIR_CONTROL_RANGE: [0, 1],
+    RULE_JUMP_MAX_VELOCITY_RANGE: [8, 30],
+    RULE_TIME_LIMIT_RANGE: [0, 600], // seconds; 0 = none
+  },
+
+  // Online level browser (Milestone 10d-e)
+  online: {
+    LEVEL_UPLOADS_PER_DAY: 5,
+    LEVEL_BROWSER_PAGE_SIZE: 20,
+    LEVEL_LEADERBOARD_SIZE: 50,
+    LEVEL_REPORT_HIDE_THRESHOLD: 3,
+  },
+
+  // ===================================================================
   // Parties (Milestone 8)
   // ===================================================================
   party: {
@@ -407,6 +446,7 @@ export const CONFIG = {
     PARTY_SERVER_URL: 'wss://bonkers-ip26.onrender.com',
     PARTY_SERVER_PORT: 2567,
     PARTY_GHOST_ALPHA: 0.45, // (added) other players' balls: opacity
+    PARTY_MAX_LEVEL_BYTES: 200000, // Milestone 10: largest custom level the host may send through the server
     // (added) Words the server masks in chat (lowercase; matched as whole words).
     CHAT_FILTER_WORDS: ['fuck', 'shit', 'bitch', 'cunt', 'asshole', 'dick', 'bastard', 'slut', 'whore', 'fag', 'retard', 'nigger', 'nigga'],
     // (added) Server-side sanity limits for position updates (no anti-cheat yet).

@@ -13,6 +13,7 @@
 import { CONFIG as C } from '../config.js';
 import { respawnAtCheckpoint } from '../items/useItems.js';
 import { generateStage } from '../level/generator/stageGenerator.js';
+import { loadLevel, stageToLevel } from '../level/format.js';
 import { getBestTime, recordTime } from '../core/storage.js';
 
 /** Today's daily seed (UTC date), e.g. "daily-2026-11-29". */
@@ -48,11 +49,18 @@ export class StageMode {
   }
 
   setup(game) {
+    // Generated, then loaded like any level (level/format.js): one loader for everything.
     const def = generateStage(this.seed, { chunks: this.daily ? dailyChunkCount() : undefined });
+    const { level, parts } = stageToLevel(def, this.seed);
+    const loaded = loadLevel(level, { parts });
+    this.level = level;
     this.report = def.report;
-    this.stageDepth = -def.goalY;
+    this.stageDepth = level.stageHeight;
     this.best = getBestTime(this.seed);
-    game.loadLevel(def);
+    // The generator overlay (G) refers to platforms: point it at the loaded ones (same order).
+    const map = new Map(def.platforms.map((pf, i) => [pf, loaded.platforms[i]]));
+    const debug = { ...def.debug, edges: def.debug.edges.map((e) => ({ ...e, from: map.get(e.from), to: map.get(e.to) })) };
+    game.loadLevel({ ...loaded, debug, report: def.report });
     game.spawnPlayer();
   }
 
