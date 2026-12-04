@@ -56,6 +56,7 @@ import { postable, scoreRun, submitScore } from './online/scores.js';
 import { currentUser } from './online/supabase.js';
 import { parseLevel } from './level/format.js';
 import { load } from './core/storage.js';
+import { TestTrail } from './editor/testTrail.js';
 
 const canvas = document.getElementById('game');
 const uiRoot = document.getElementById('ui');
@@ -266,7 +267,13 @@ async function runParty(code) {
  */
 function runGame(replay = null, party = null, custom = null, opts = {}) {
   // Esc / ☰ leave to the menu, or (editor test play) back to the editor.
-  const leave = custom?.onExit ?? opts.onExit ?? goToMenu;
+  // The editor's test play also sends back where the ball went (the test path).
+  const trail = custom?.test && !replay ? new TestTrail() : null;
+  const exitTo = custom?.onExit ?? opts.onExit ?? goToMenu;
+  const leave = () => {
+    if (trail && window.parent !== window) window.parent.postMessage({ type: 'bonkers-test-trail', runs: trail.result() }, location.origin);
+    exitTo();
+  };
   const profile = loadProfile();
   const input = new InputManager();
   input.addSource(new KeyboardSource());
@@ -617,6 +624,7 @@ function runGame(replay = null, party = null, custom = null, opts = {}) {
         }
         game.tick(inputFrame, meta);
         recorder.afterTick(game, inputFrame);
+        trail?.afterTick(game);
         checkRunEnd();
       }
       for (const ev of events.afterTick(game)) {

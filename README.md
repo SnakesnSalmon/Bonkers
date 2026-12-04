@@ -439,6 +439,13 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
     starts from the cursor. Red warnings block test play. While testing, **I**
     shows the impact speed of every landing (green safe, yellow close, red
     lethal).
+  - **Test path** (added later): back in the editor, faint ball outlines show
+    where the ball went in the last few tries (`TEST_TRAIL_RUNS`, the newest
+    brightest), and where each one ended: a red ✕ where it died, an orange ✕
+    where it fell out of the level, green at the goal. So you can see where
+    you fell and put a platform there. **H** or the Test path checkbox hides
+    it; the next test replaces it. `editor/testTrail.js` records it in the
+    game frame and sends it with Esc.
   - **Rules panel:** gravity, lethal impact speed, speed cap, ground
     acceleration, air control, jump strength, time limit, wrap-around (off = solid
     side walls), a starting item and level, starting modifiers. Blank = the

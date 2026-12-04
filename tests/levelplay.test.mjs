@@ -170,3 +170,63 @@ test('publishing rules: a clear counts only for the same level; words are filter
   assert.equal(row.level_json.author, 'Ann');
   assert.deepEqual([row.author_name, row.creator_time, row.creator_run], ['Ann', 2.5, 'r1.x']);
 });
+
+test('test path: where the ball went, and how each run ended (died, fell out, restarted)', async () => {
+  const { TestTrail } = await import('../src/editor/testTrail.js');
+  const E = C.editor;
+  // A hard landing from high up: the run ends in a death, with outlines on the way down.
+  let mode = new LevelMode(level({}, { stageHeight: 400, goal: { x: 0, y: -400, width: 60 } }), { test: true });
+  let g = new Game(mode);
+  let trail = new TestTrail();
+  try {
+    g.player.body.setTransform(new Vec2(30, 150), 0);
+    for (let i = 0; i < 600 && !g.player.dead; i++) {
+      run(g, 1);
+      trail.afterTick(g);
+    }
+    assert.ok(g.player.dead, 'the landing killed the ball');
+    let [r] = trail.result();
+    assert.equal(r.end.kind, 'death');
+    assert.ok(Math.abs(r.end.y) < 3, `died on the floor (y ${r.end.y})`);
+    assert.ok(r.points.length > 10 && r.points.every(([, y]) => y <= 151), 'outlines along the fall');
+    // After the restart a new run starts.
+    for (let i = 0; i < (C.death.DEATH_RESTART_DELAY + 0.5) / DT; i++) {
+      run(g, 1);
+      trail.afterTick(g);
+    }
+    assert.equal(trail.result().length, 2);
+    // R ends the run in progress without a mark; only the last few runs are kept.
+    for (let n = 0; n < E.TEST_TRAIL_RUNS + 2; n++) {
+      g.tick(emptyFrame(), new Set(['restart']));
+      trail.afterTick(g);
+      for (let i = 0; i < 12; i++) {
+        run(g, 1);
+        trail.afterTick(g);
+      }
+    }
+    assert.equal(trail.runs.length, E.TEST_TRAIL_RUNS);
+    assert.equal(trail.runs.at(-2).end.kind, 'restart');
+  } finally {
+    mode.dispose();
+  }
+
+  // No floor under the start and a goal off to the side: the run ends where it fell out.
+  mode = new LevelMode(
+    level({}, { start: { x: 40, y: 1.1 }, goal: { x: 0, y: -40, width: 5 }, platforms: [{ points: [[0, -2], [5, -2], [5, 0], [0, 0]], surfaceType: 'normal' }] }),
+    { test: true },
+  );
+  g = new Game(mode);
+  trail = new TestTrail();
+  try {
+    for (let i = 0; i < 1200 && !trail.cur?.end; i++) {
+      run(g, 1);
+      trail.afterTick(g);
+    }
+    const [r] = trail.result();
+    assert.equal(r.end?.kind, 'fell');
+    assert.ok(r.end.y < g.level.bottomY - E.TEST_TRAIL_FALL_MARGIN + 1, `ended below the level (y ${r.end.y})`);
+    assert.ok(Math.abs(r.end.x - 40) < 1, 'straight down from the start');
+  } finally {
+    mode.dispose();
+  }
+});

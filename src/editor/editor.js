@@ -67,6 +67,8 @@ export class LevelEditor {
     this.preset = 'block';
     this.presetSeed = 1;
     this.snap = true;
+    this.showTrail = true; // the last test play's path (H)
+    this.testTrail = null;
     this.selection = new Set();
     this.vertex = null; // selected corner {p, i}
     this.drawPts = [];
@@ -138,6 +140,7 @@ export class LevelEditor {
         <button type="button" data-tool="start" title="Start point (S)">●<small>S</small></button>
         <button type="button" data-tool="goal" title="Goal (F)">⚑<small>F</small></button>
         <label class="ed-snap" title="Snap to grid (N)"><input type="checkbox" name="snap" checked /> Snap</label>
+        <label class="ed-snap" title="Show where the ball went in the last test play (H)"><input type="checkbox" name="trail" checked /> Test path</label>
       </div>
       <div class="ed-panel">
         <section class="ed-sel">
@@ -174,6 +177,10 @@ export class LevelEditor {
     if (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches) $('.ed-mobile').hidden = false;
     $('input[name=levelName]').addEventListener('change', (e) => this.doc.change((lv) => (lv.name = e.target.value.trim() || 'Untitled level')) && this.changed());
     $('input[name=snap]').addEventListener('change', (e) => (this.snap = e.target.checked));
+    $('input[name=trail]').addEventListener('change', (e) => {
+      this.showTrail = e.target.checked;
+      this.dirty = true;
+    });
     $('select[name=preset]').addEventListener('change', (e) => {
       this.preset = e.target.value;
       this.setTool('preset');
@@ -235,6 +242,7 @@ export class LevelEditor {
     // Test play ended (Esc in the game frame).
     window.addEventListener('message', (e) => {
       if (e.origin !== location.origin) return;
+      if (e.data?.type === 'bonkers-test-trail') this.setTrail(e.data.runs);
       if (e.data?.type === 'bonkers-test-exit') this.endTest();
       if (e.data?.type === 'bonkers-test-clear') rememberClear(this, e.data);
     });
@@ -586,6 +594,13 @@ export class LevelEditor {
     document.body.appendChild(f);
     f.addEventListener('load', () => f.contentWindow?.focus());
     this.testFrame = f;
+  }
+
+  /** The last test play's path (testTrail.js): shown as faint outlines until the next test. */
+  setTrail(runs) {
+    this.testTrail = Array.isArray(runs) ? runs : null;
+    const deaths = (this.testTrail ?? []).filter((r) => r.end && r.end.kind !== 'goal' && r.end.kind !== 'restart').length;
+    if (this.testTrail?.length && this.showTrail) this.toast(deaths ? 'Red marks show where you died or fell (H hides the test path)' : 'Faint outlines show your test path (H hides it)');
   }
 
   endTest() {
@@ -1006,6 +1021,12 @@ export class LevelEditor {
       this.$('input[name=snap]').checked = this.snap;
       this.toast(this.snap ? 'Snap to grid on' : 'Snap to grid off');
     } else if (k === 'KeyM') this.action('combine');
+    else if (k === 'KeyH') {
+      this.showTrail = !this.showTrail;
+      this.$('input[name=trail]').checked = this.showTrail;
+      this.toast(this.showTrail ? 'Test path shown' : 'Test path hidden');
+      this.dirty = true;
+    }
     else if (k === 'Enter' && this.tool === 'draw') this.closeDraw();
     else if (k === 'Backspace' && this.tool === 'draw') {
       this.drawPts.pop();
@@ -1078,6 +1099,7 @@ export class LevelEditor {
     ctx.fillRect(g.x, g.y - C.generation.GOAL_THICKNESS, g.width, C.generation.GOAL_THICKNESS);
     ctx.fillStyle = '#7dffb0';
     ctx.fillRect(g.x, g.y - 0.25, g.width, 0.25);
+    if (this.showTrail) this.drawTrail();
     ctx.beginPath();
     ctx.arc(lv.start.x, lv.start.y, C.ball.BALL_RADIUS, 0, Math.PI * 2);
     ctx.fillStyle = C.player.BALL_COLOR_OPTIONS[0];
@@ -1131,6 +1153,48 @@ export class LevelEditor {
       ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
       ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
     }
+  }
+
+  /**
+   * The last test play's path: a faint ball outline every few ticks (older
+   * runs fainter), and where each run ended: red = died, orange = fell out
+   * of the level, green = reached the goal.
+   */
+  drawTrail() {
+    const runs = this.testTrail;
+    if (!runs?.length) return;
+    const { ctx } = this;
+    const r = C.ball.BALL_RADIUS;
+    runs.forEach((run, i) => {
+      const newest = i === runs.length - 1;
+      ctx.lineWidth = 1.5 / this.ppu;
+      ctx.strokeStyle = newest ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.13)';
+      for (const [x, y] of run.points) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      const end = run.end;
+      const color = { death: '255, 90, 90', fell: '255, 160, 70', goal: '125, 255, 176' }[end?.kind];
+      if (!color) return;
+      const a = newest ? 0.9 : 0.45;
+      ctx.fillStyle = `rgba(${color}, ${a * 0.3})`;
+      ctx.strokeStyle = `rgba(${color}, ${a})`;
+      ctx.lineWidth = 2.5 / this.ppu;
+      ctx.beginPath();
+      ctx.arc(end.x, end.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (end.kind !== 'goal') {
+        const k = r * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(end.x - k, end.y - k);
+        ctx.lineTo(end.x + k, end.y + k);
+        ctx.moveTo(end.x - k, end.y + k);
+        ctx.lineTo(end.x + k, end.y - k);
+        ctx.stroke();
+      }
+    });
   }
 
   drawGrid(vl, vr) {

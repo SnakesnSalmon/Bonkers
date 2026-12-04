@@ -405,6 +405,12 @@ export const CONFIG = {
     // (added) a new level's stage width. Like the game's own STAGE_WIDTH, it is
     // not a "custom rule": only other widths get the Custom rules badge.
     EDITOR_NEW_LEVEL_STAGE_WIDTH: 60,
+    // (added) Test path: after a test play the editor shows faint outlines of
+    // where the ball went (H toggles), so you can see where you fell.
+    TEST_TRAIL_SAMPLE_TICKS: 6, // (added) one outline every this many physics ticks (6 = 20 a second)
+    TEST_TRAIL_RUNS: 4, // (added) runs shown: the last few tries (the newest brightest)
+    TEST_TRAIL_MAX_POINTS: 3000, // (added) outlines kept per run
+    TEST_TRAIL_FALL_MARGIN: 30, // (added) a run that falls this far below the level ends there ("fell")
   },
 
   // Per-level rules a creator may change ([min, max]; values outside are clamped on load).
