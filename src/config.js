@@ -441,6 +441,9 @@ export const CONFIG = {
     LEVEL_EASY_CLEAR_RATE: 0.5, // (added) at least this share cleared = "easy"
     LEVEL_HARD_CLEAR_RATE: 0.15, // (added) less than this share cleared = "hard"
     LEVEL_SEARCH_MAX_LENGTH: 40, // (added) longest search text
+    // (added) Online Daily / Infinite leaderboards (main menu > Leaderboards).
+    RUN_LEADERBOARD_SIZE: 50, // (added) entries shown per board
+    DAILY_POST_DAYS_LATE: 1, // (added) a Daily run can still be posted this many days after its day (UTC)
   },
 
   // ===================================================================

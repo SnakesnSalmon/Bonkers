@@ -521,6 +521,26 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
   - **Sign-in** is one shared block (`online/account.js`) in the browser, the
     level page and the Publish dialog.
   - Not yet: "Race with friends" (custom levels in parties) is 10f.
+- **Online Daily and Infinite leaderboards** (main menu → **Leaderboards**,
+  `?leaderboards`; `online/boards.js` the screen, `online/scores.js` the
+  queries; table `run_scores`, written only by `submit_score`):
+  - Two boards: each day's Daily (fastest time; browse earlier days with ‹ ›)
+    and Infinite (deepest run, any seed). Each signed-in player has one
+    entry per board, their best, with its recording: **Watch** plays it and
+    comes back to the board.
+  - Ranked runs (not debug, not tuned) post themselves when a signed-in
+    player reaches the goal / ends an Infinite run; a new best shows a toast.
+    Signed out, the device's own best (the local board) can be posted from
+    the screen after signing in.
+  - A Daily can be posted on its day and up to `DAILY_POST_DAYS_LATE` days
+    after (UTC), never before. Earlier Dailies can be played again with
+    `?daily=1&day=YYYY-MM-DD` (the board's Play button).
+  - Like level times, the server stores the claimed result with the
+    recording but doesn't replay it (that would need a server running the
+    game); anyone can watch an entry and see whether it reproduces ✓, and
+    admins can delete entries.
+- **Main menu:** on wide screens the ball, name and colors sit beside the
+  buttons; the modes are a two-wide grid on every screen.
 
 ## Design notes (Milestone 8)
 
@@ -589,10 +609,10 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
   says whether it reproduced the result ✓.
 - **Leaderboards** (`online/leaderboard.js`): the game submits ranked runs
   (not debug, not tuned) through a small interface: boards `daily:<seed>`,
-  `stage:<seed>` and `infinite`, entries with the run's share code. Only a
-  local board exists now (this device's best 5 per board, used by the menu's
-  "Watch your best" buttons). An online board would accept a run only after
-  replaying it with `verifyRun` on the server (the module has no DOM).
+  `stage:<seed>` and `infinite`, entries with the run's share code. The local
+  board keeps this device's best 5 per board (the menu's "Watch your best"
+  buttons); the online Daily and Infinite boards came in Milestone 10 (see
+  there). Replaying entries with `verifyRun` on a server is still to come.
 - **Polish:** Esc pauses (resume / restart / main menu), and leaving the tab
   or window pauses too. Synthesized sound effects (`SFX_VOLUME`): jump,
   landing (louder the harder), death, goal, perk pick, items, abilities. Hard

@@ -247,3 +247,47 @@ test('times: signed in only, best per player per version; plays count without an
   await as(null, () => q('select public.record_clear($1)', [row.id]));
   assert.deepEqual((await q('select plays, clears from public.levels where id = $1', [row.id]))[0], { plays: 1, clears: 1 });
 });
+
+test('Daily / Infinite leaderboards: best per player per board, Dailies only around their day, admins delete', async () => {
+  const day = (n) => {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
+  const daily = (n) => [`daily:daily-${day(n)}`, `daily-${day(n)}`];
+  const post = (uid, [board, seed], score, name = 'Bob') =>
+    as(uid, () => q(`select public.submit_score($1, $2, $3, 'r1.x', $4, '#ff4d4d') as best`, [board, seed, score, name]));
+  const best = async (rows) => rows[0].best;
+
+  await rejects(post(null, daily(0), 30), /permission denied|Sign in/);
+  // Daily: lower times are better.
+  assert.equal(await best(await post(BOB, daily(0), 30)), 30);
+  assert.equal(await best(await post(BOB, daily(0), 40)), 30, 'a slower time keeps the best');
+  assert.equal(await best(await post(BOB, daily(0), 25)), 25);
+  // Infinite: deeper is better, on any seed.
+  const inf = (seed) => ['infinite', seed];
+  assert.equal(await best(await post(BOB, inf('123'), 500)), 500);
+  assert.equal(await best(await post(BOB, inf('456'), 300)), 500, 'a shallower run keeps the best');
+  assert.equal(await best(await post(BOB, inf('789'), 800)), 800);
+  assert.equal((await q(`select seed from public.run_scores where board = 'infinite' and user_id = $1`, [BOB]))[0].seed, '789');
+  // Days: yesterday's is still open (DAILY_POST_DAYS_LATE), older and future ones aren't.
+  assert.ok(C.online.DAILY_POST_DAYS_LATE >= 1);
+  await post(BOB, daily(-1), 50);
+  await rejects(post(BOB, daily(-C.online.DAILY_POST_DAYS_LATE - 1), 50), /is over/);
+  await rejects(post(BOB, daily(1), 50), /hasn't started/);
+  // The board name and seed must agree; unknown boards and bad values are refused.
+  await rejects(post(BOB, [`daily:daily-${day(0)}`, `daily-${day(-1)}`], 20), /Unknown leaderboard/);
+  await rejects(post(BOB, ['stage:abc', 'abc'], 20), /Unknown leaderboard/);
+  await rejects(post(BOB, ['daily:daily-2026-13-45', 'daily-2026-13-45'], 20), /Invalid day/);
+  await rejects(post(BOB, daily(0), 0), /Invalid score/);
+  await rejects(post(BOB, daily(0), 20, 'fuck'), /isn't allowed/);
+  // Anyone reads the boards; nobody writes them directly.
+  assert.equal((await as(null, () => q(`select * from public.run_scores where board = $1`, [daily(0)[0]]))).length, 1);
+  await rejects(as(BOB, () => q(`insert into public.run_scores (board, user_id, player_name, seed, score, run) values ('infinite', $1, 'Bob', '1', 99999, 'r1.x')`, [BOB])), /permission denied/);
+  // Only admins delete entries (DAVE was made an admin earlier).
+  await as(CAROL, () => q(`delete from public.run_scores where user_id = $1`, [BOB]));
+  assert.equal((await q(`select count(*)::int as n from public.run_scores where user_id = $1`, [BOB]))[0].n, 3);
+  await q(`insert into private.admins values ($1) on conflict do nothing`, [DAVE]);
+  await as(DAVE, () => q(`delete from public.run_scores where board = 'infinite' and user_id = $1`, [BOB]));
+  assert.equal((await q(`select count(*)::int as n from public.run_scores where user_id = $1`, [BOB]))[0].n, 2);
+});

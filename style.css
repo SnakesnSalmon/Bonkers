@@ -2179,3 +2179,72 @@ body.touch-ui .hud-hint {
     justify-content: center;
   }
 }
+
+/* ------------------------------------------- Main menu layout: grid and two columns */
+.menu-side,
+.menu-main {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.menu-main .menu-modes {
+  gap: 8px;
+}
+.menu-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.menu-grid button {
+  padding: 10px 8px;
+  font-size: 17px;
+}
+.menu-modes button.menu-small {
+  padding: 8px;
+  font-size: 15px;
+}
+@media (min-width: 760px) {
+  #menu .menu-card {
+    width: min(820px, 100%);
+    flex-direction: row;
+    align-items: center;
+    gap: 36px;
+  }
+  #menu .menu-side {
+    flex: 0 0 330px;
+  }
+  #menu .menu-main {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* ---------------------------------------------- Leaderboards screen (?leaderboards) */
+.lb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.lb-title {
+  font-weight: 800;
+  font-size: 17px;
+}
+.lb-title small {
+  font-weight: 500;
+  opacity: 0.7;
+}
+.lb-bar .lv-play {
+  margin-left: auto;
+}
+.lb-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: baseline;
+}

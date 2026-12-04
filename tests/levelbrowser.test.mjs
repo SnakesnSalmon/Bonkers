@@ -147,3 +147,31 @@ test('times made while signed out are kept on the device (the best one per level
     delete globalThis.localStorage;
   }
 });
+
+test('online Daily / Infinite boards: which runs can be posted, and the queries', async () => {
+  const { postable, shiftDay, boardScores, myScore } = await import('../src/online/scores.js');
+  const now = new Date('2026-12-04T12:00:00Z');
+  const run = (extra) => ({ mode: 'daily', seed: 'daily-2026-12-04', result: { time: 30 }, config: 'x', ...extra });
+  assert.equal(postable(run(), now), true);
+  assert.equal(postable(run({ seed: `daily-${shiftDay('2026-12-04', -C.online.DAILY_POST_DAYS_LATE)}` }), now), true);
+  assert.equal(postable(run({ seed: `daily-${shiftDay('2026-12-04', -C.online.DAILY_POST_DAYS_LATE - 1)}` }), now), false, 'too late');
+  assert.equal(postable(run({ seed: 'daily-2026-12-05' }), now), false, 'not started');
+  assert.equal(postable(run({ debug: true }), now), false, 'debug runs never post');
+  assert.equal(postable(run({ config: 'tuned' }), now), false, 'nor tuned ones');
+  assert.equal(postable(run({ mode: 'stage', seed: 'abc' }), now), false, 'stage seeds have no online board');
+  assert.equal(postable({ mode: 'infinite', seed: '42', result: { depth: 300 } }, now), true);
+  assert.equal(postable({ mode: 'infinite', seed: '42', result: { depth: 0 } }, now), false);
+  assert.equal(shiftDay('2026-03-01', -1), '2026-02-28');
+
+  let c = fakeClient();
+  await boardScores(c, 'infinite');
+  assert.deepEqual(find(c.calls, 'order')[0], ['order', 'score', { ascending: false }], 'deepest first');
+  c = fakeClient();
+  await boardScores(c, 'daily:daily-2026-12-04');
+  assert.deepEqual(find(c.calls, 'order')[0], ['order', 'score', { ascending: true }], 'fastest first');
+  assert.deepEqual(find(c.calls, 'limit'), [['limit', C.online.RUN_LEADERBOARD_SIZE]]);
+  // Your rank counts the entries better than yours.
+  c = fakeClient({ user_id: 'u', score: 300 }, 4);
+  assert.equal((await myScore(c, 'infinite', 'u')).rank, 5);
+  assert.deepEqual(find(c.calls, 'gt'), [['gt', 'score', 300]]);
+});

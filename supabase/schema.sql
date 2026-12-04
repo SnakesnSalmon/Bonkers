@@ -82,6 +82,23 @@ create table if not exists public.level_times (
 );
 create index if not exists level_times_board on public.level_times (level_id, level_version, time);
 
+-- Daily and Infinite leaderboards: each player's best on each board.
+--   board 'daily:daily-YYYY-MM-DD': score = time (lower is better)
+--   board 'infinite':                score = depth (higher is better), any seed
+-- Written only through submit_score() below.
+create table if not exists public.run_scores (
+  board text not null check (board ~ '^(daily:daily-[0-9]{4}-[0-9]{2}-[0-9]{2}|infinite)$'),
+  user_id uuid not null references auth.users (id) on delete cascade,
+  player_name text not null,
+  color text not null default '',
+  seed text not null,
+  score double precision not null check (score > 0),
+  run text not null, -- input recording: anyone can watch it (and see whether it reproduces)
+  created_at timestamptz not null default now(),
+  primary key (board, user_id)
+);
+create index if not exists run_scores_board on public.run_scores (board, score);
+
 -- One report per user per level.
 create table if not exists public.reports (
   level_id uuid not null references public.levels (id) on delete cascade,
@@ -481,6 +498,44 @@ begin
 end
 $$;
 
+-- Post a Daily time or an Infinite depth (signed in). Keeps each player's best
+-- per board; a Daily run only on or shortly after its own day (UTC).
+create or replace function public.submit_score(p_board text, p_seed text, p_score double precision, p_run text, p_name text, p_color text)
+returns double precision
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  day date;
+  best double precision;
+begin
+  if uid is null then raise exception 'Sign in to post to the leaderboards.'; end if;
+  if p_board = 'infinite' then
+    if p_seed is null or char_length(p_seed) not between 1 and 24 then raise exception 'Invalid seed.'; end if;
+  elsif p_board ~ '^daily:daily-[0-9]{4}-[0-9]{2}-[0-9]{2}$' and p_seed = substr(p_board, 7) then
+    begin
+      day := substr(p_seed, 7)::date;
+    exception when others then
+      raise exception 'Invalid day.';
+    end;
+    if day > (now() at time zone 'utc')::date then raise exception 'That Daily hasn''t started yet.'; end if;
+    if day < (now() at time zone 'utc')::date - 1 then raise exception 'That Daily is over: runs can''t be posted to it any more.'; end if;
+  else
+    raise exception 'Unknown leaderboard.';
+  end if;
+  if p_score is null or not (p_score > 0 and p_score < 1000000) then raise exception 'Invalid score.'; end if;
+  if p_run is null or p_run not like 'r1.%' or char_length(p_run) > 500000 then raise exception 'The recording is missing or too long.'; end if;
+  perform private.check_text(p_name, 'Your name', 1, 16);
+  insert into public.run_scores as s (board, user_id, player_name, color, seed, score, run)
+    values (p_board, uid, p_name, left(coalesce(p_color, ''), 16), p_seed, p_score, p_run)
+    on conflict (board, user_id) do update
+      set score = excluded.score, run = excluded.run, seed = excluded.seed, player_name = excluded.player_name,
+          color = excluded.color, created_at = now()
+      where case when p_board = 'infinite' then excluded.score > s.score else excluded.score < s.score end;
+  select s.score into best from public.run_scores s where s.board = p_board and s.user_id = uid;
+  return best;
+end
+$$;
+
 -- How many more levels the signed-in player can publish today.
 create or replace function public.uploads_left() returns int
 language sql stable security definer set search_path = '' as $$
@@ -503,6 +558,7 @@ alter table public.levels enable row level security;
 alter table public.likes enable row level security;
 alter table public.level_times enable row level security;
 alter table public.reports enable row level security;
+alter table public.run_scores enable row level security;
 
 -- Levels: anyone reads published ones (authors and admins also see hidden
 -- ones); signed-in players upload; only the author edits or deletes (or an admin).
@@ -539,6 +595,13 @@ drop policy if exists "times: admin delete" on public.level_times;
 create policy "times: admin delete" on public.level_times for delete to authenticated
   using (private.is_admin());
 
+-- Daily / Infinite scores: anyone reads them (writes: submit_score()); admins delete.
+drop policy if exists "scores: read" on public.run_scores;
+create policy "scores: read" on public.run_scores for select using (true);
+drop policy if exists "scores: admin delete" on public.run_scores;
+create policy "scores: admin delete" on public.run_scores for delete to authenticated
+  using (private.is_admin());
+
 -- Reports: one per player per level; you see your own, admins see and resolve all.
 drop policy if exists "reports: add own" on public.reports;
 create policy "reports: add own" on public.reports for insert to authenticated
@@ -554,12 +617,13 @@ create policy "reports: admin delete" on public.reports for delete to authentica
   using (private.is_admin());
 
 -- Table access for the website's roles (row level security above still decides which rows).
-grant select on public.levels, public.level_times to anon, authenticated;
+grant select on public.levels, public.level_times, public.run_scores to anon, authenticated;
 grant insert, update, delete on public.levels to authenticated;
-grant delete on public.level_times to authenticated;
+grant delete on public.level_times, public.run_scores to authenticated;
 grant select, insert, delete on public.likes to authenticated;
 grant select, insert, update, delete on public.reports to authenticated;
 grant execute on function private.is_admin() to anon, authenticated;
 grant execute on function public.record_play(uuid), public.record_clear(uuid), public.uploads_left(), public.am_i_admin() to anon, authenticated;
 grant execute on function public.submit_time(uuid, int, double precision, text, text) to authenticated;
+grant execute on function public.submit_score(text, text, double precision, text, text, text) to authenticated;
 revoke execute on function public.submit_time(uuid, int, double precision, text, text) from anon, public;

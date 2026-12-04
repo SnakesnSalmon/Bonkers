@@ -3,7 +3,7 @@
  * the URL:
  *   (no parameters)  main menu
  *   ?seed=abc        Stage mode for that seed
- *   ?daily=1         Daily stage (seed from today's UTC date)
+ *   ?daily=1         Daily stage (seed from today's UTC date; &day=YYYY-MM-DD an earlier day's)
  *   ?infinite=1&seed=abc   Infinite mode (random seed if none)
  *   ?level=test      the hand-made test level
  *   ?run=<code>      watch a recorded run (replay/runs.js share code)
@@ -13,6 +13,7 @@
  *   ?test=1          the editor's test play (the level comes from this device; Esc returns)
  *   ?levels          the online level browser (online/browser.js; &tab=, &q=, filters, &page=)
  *   ?levelId=<id>    a published level's page; &play=1 plays it; &watch=<user id|creator> watches a time
+ *   ?leaderboards    online Daily / Infinite leaderboards (online/boards.js; &board=, &day=, &watch=<user id>)
  *
  * Each page load runs one game. Physics always advances in FIXED_TIMESTEP
  * steps (deterministic); rendering runs at the display rate and interpolates
@@ -50,6 +51,8 @@ import { decodeLevelCode, levelHash } from './level/share.js';
 import { getClient, onlineConfigured, returningFromSignIn } from './online/supabase.js';
 import { fetchLevel, keepPendingTime, recordClear, recordPlay, submitLevelTime, timeRun } from './online/levels.js';
 import { showLevelBrowser, showLevelPage } from './online/browser.js';
+import { boardOf, boardSearch, boardState, showLeaderboards } from './online/boards.js';
+import { postable, scoreRun, submitScore } from './online/scores.js';
 import { currentUser } from './online/supabase.js';
 import { parseLevel } from './level/format.js';
 import { load } from './core/storage.js';
@@ -63,6 +66,8 @@ const randomSeed = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 
 const goToSeed = (seed) => {
   location.search = new URLSearchParams({ seed: seed || randomSeed() }).toString();
 };
+/** Today's Daily seed, or an earlier day's (never a later one). */
+const dailyDaySeed = (day) => (/^\d{4}-\d{2}-\d{2}$/.test(day ?? '') && `daily-${day}` < dailySeed() ? `daily-${day}` : dailySeed());
 const goToDaily = () => {
   location.search = 'daily=1';
 };
@@ -136,6 +141,29 @@ if (params.has('editor')) {
       panel.remove();
       showPanel(`${watch ? "That replay can't be shown" : "That level can't be opened"}: ${err.message}`, true);
     });
+} else if (params.has('leaderboards') && params.has('watch')) {
+  // Watch an entry on an online leaderboard (back to the board after).
+  canvas.hidden = true;
+  const state = boardState();
+  const panel = showPanel('Loading the replay…');
+  const back = () => {
+    location.search = boardSearch(state);
+  };
+  getClient()
+    .then(async (client) => {
+      if (!client) throw new Error("Online leaderboards aren't set up in this copy of the game.");
+      const rec = await decodeRunCode(await scoreRun(client, boardOf(state), params.get('watch')));
+      panel.remove();
+      canvas.hidden = false;
+      runGame(rec, null, null, { onExit: back });
+    })
+    .catch((err) => {
+      panel.remove();
+      showPanel(`That replay can't be shown: ${err.message}`, true);
+    });
+} else if (params.has('leaderboards')) {
+  canvas.hidden = true;
+  showLeaderboards(uiRoot, { onMenu: goToMenu });
 } else if (params.has('levelId')) {
   // A published level's page.
   canvas.hidden = true;
@@ -234,10 +262,11 @@ async function runParty(code) {
  * @param {object|null} replay  a recording to watch instead of playing
  * @param {{room: object, onLeave: () => void}|null} party  a party race (party/race.js)
  * @param {{level: object, from?: object, test?: boolean, onExit?: () => void, online?: {client: object, id: string, version: number}}|null} custom  a custom level (online: a published one)
+ * @param {{onExit?: () => void}} [opts]  onExit: where Esc / ☰ go instead of the menu (a replay watched from a leaderboard)
  */
-function runGame(replay = null, party = null, custom = null) {
+function runGame(replay = null, party = null, custom = null, opts = {}) {
   // Esc / ☰ leave to the menu, or (editor test play) back to the editor.
-  const leave = custom?.onExit ?? goToMenu;
+  const leave = custom?.onExit ?? opts.onExit ?? goToMenu;
   const profile = loadProfile();
   const input = new InputManager();
   input.addSource(new KeyboardSource());
@@ -255,7 +284,7 @@ function runGame(replay = null, party = null, custom = null) {
     if (custom) return new LevelMode(custom.level, { from: custom.from, test: custom.test });
     if (params.get('level') === 'test') return new TestMode();
     if (params.has('infinite')) return new InfiniteMode(params.get('seed'));
-    if (params.has('daily')) return new StageMode(dailySeed(), { daily: true });
+    if (params.has('daily')) return new StageMode(dailyDaySeed(params.get('day')), { daily: true });
     return new StageMode(params.get('seed'));
   };
   let mode = makeMode();
@@ -311,9 +340,27 @@ function runGame(replay = null, party = null, custom = null) {
     lastRun = recorder.finish(runResult(game), !!game.mode.usedDebug);
     if (custom && game.mode.goalReached) customLevelCleared(lastRun);
     if (rankable(lastRun)) {
-      encodeRunCode(lastRun)
-        .then((code) => leaderboard.submit(lastRun, code))
+      const rec = lastRun;
+      encodeRunCode(rec)
+        .then(async (code) => {
+          await leaderboard.submit(rec, code);
+          await postOnlineScore(rec, code);
+        })
         .catch((err) => console.warn('[bonkers] could not save the run', err));
+    }
+  }
+  /** A Daily time / Infinite depth: post it to the online leaderboard (signed in; quietly skipped otherwise). */
+  async function postOnlineScore(rec, code) {
+    if (!onlineConfigured() || !postable(rec)) return;
+    try {
+      if (!(await currentUser())) return; // kept on this device: posted from the Leaderboards screen after signing in
+      const best = await submitScore(await getClient(), rec, code);
+      const depth = rec.mode === 'infinite';
+      const score = depth ? rec.result.depth : rec.result.time;
+      if (Math.abs(best - score) < 1e-9) hud.toast(`New best on the online leaderboard: ${depth ? `depth ${Math.floor(score)}` : formatTime(score)}`, 3);
+    } catch (err) {
+      console.warn('[bonkers] could not post the run', err);
+      hud.toast(`Couldn't post to the leaderboard: ${err.message}`, 4);
     }
   }
   /**
@@ -378,7 +425,7 @@ function runGame(replay = null, party = null, custom = null) {
   hud.onReplayAction = (action) => {
     if (action === 'restart') restartReplay();
     else if (action === 'play' && custom?.online) location.search = `levelId=${encodeURIComponent(custom.online.id)}&play=1`;
-    else if (action === 'play') location.search = replay.mode === 'infinite' ? `infinite=1&seed=${encodeURIComponent(replay.seed)}` : replay.mode === 'daily' ? 'daily=1' : `seed=${encodeURIComponent(replay.seed)}`;
+    else if (action === 'play') location.search = replay.mode === 'infinite' ? `infinite=1&seed=${encodeURIComponent(replay.seed)}` : replay.mode === 'daily' ? `daily=1&day=${encodeURIComponent(String(replay.seed).slice(6))}` : `seed=${encodeURIComponent(replay.seed)}`;
     else replaySpeed = Number(action);
   };
 

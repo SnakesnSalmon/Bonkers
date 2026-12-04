@@ -46,15 +46,15 @@ import {
 } from './levels.js';
 import { drawLevelPreview } from './preview.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const dateText = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export const dateText = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '');
 const NOT_SET_UP = `<p>Online levels aren't set up in this copy of the game.</p><p class="acct-dim">See the README section <b>Online levels</b>.</p>`;
 
 /**
  * The page frame both screens share: a header (back button, title, account
  * button) with a sign-in panel under it.
  */
-function frame(parent, { back, title }) {
+export function frame(parent, { back, title }) {
   const root = document.createElement('div');
   root.className = 'lv';
   root.innerHTML = `
@@ -70,7 +70,7 @@ function frame(parent, { back, title }) {
 }
 
 /** The account button and sign-in panel. Calls onChange(user) after signing in or out. */
-function accountPanel(root, onChange) {
+export function accountPanel(root, onChange) {
   const btn = root.querySelector('[data-lv=account]');
   const panel = root.querySelector('.lv-signin');
   const body = panel.querySelector('.lv-signin-body');

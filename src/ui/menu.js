@@ -1,7 +1,8 @@
 /**
  * Main menu: title, live rolling preview of your ball, name entry, ball color
- * swatches, and the mode buttons (Stage with seed entry, Daily, Infinite and
- * Party (later milestones), Settings). Name and color are saved locally and
+ * swatches, and the mode buttons (Stage with seed entry; Daily, Infinite, Party,
+ * Levels, Leaderboards, Level editor in a grid; Settings). On wide screens
+ * the ball and name sit beside the buttons. Name and color are saved locally and
  * used in every mode. Works with mouse, keyboard (Tab / arrows / Enter) and touch.
  */
 import { CONFIG as C } from '../config.js';
@@ -22,18 +23,26 @@ export class Menu {
     this.root.id = 'menu';
     this.root.innerHTML = `
       <div class="menu-card">
-        <h1>Bonkers</h1>
-        <canvas class="menu-preview" aria-label="Your ball"></canvas>
-        <label class="menu-name">Name <input name="name" maxlength="${C.player.NAME_MAX_LENGTH}" spellcheck="false" autocomplete="off" /></label>
-        <div class="menu-swatches" role="radiogroup" aria-label="Ball color"></div>
+        <div class="menu-side">
+          <h1>Bonkers</h1>
+          <canvas class="menu-preview" aria-label="Your ball"></canvas>
+          <label class="menu-name">Name <input name="name" maxlength="${C.player.NAME_MAX_LENGTH}" spellcheck="false" autocomplete="off" /></label>
+          <div class="menu-swatches" role="radiogroup" aria-label="Ball color"></div>
+        </div>
+        <div class="menu-main">
         <div class="menu-modes">
           <div class="menu-stage">
             <button type="button" data-cmd="stage" class="menu-primary">Stage</button>
             <input name="seed" placeholder="seed (optional)" maxlength="24" spellcheck="false" autocomplete="off" />
           </div>
-          <button type="button" data-cmd="daily">Daily <small>${today.replace('daily-', '')} · best ${formatTime(dailyBest)}</small></button>
-          <button type="button" data-cmd="infinite">Infinite <small>best depth ${getBestDepth() == null ? '–' : Math.floor(getBestDepth())} · uses the seed box too</small></button>
-          <button type="button" data-cmd="party">Party <small>race your friends (up to ${C.party.PARTY_MAX_PLAYERS})</small></button>
+          <div class="menu-grid">
+            <button type="button" data-cmd="daily">Daily <small>${today.replace('daily-', '')} · best ${formatTime(dailyBest)}</small></button>
+            <button type="button" data-cmd="infinite">Infinite <small>best depth ${getBestDepth() == null ? '–' : Math.floor(getBestDepth())} · uses the seed</small></button>
+            <button type="button" data-cmd="party">Party <small>race friends (up to ${C.party.PARTY_MAX_PLAYERS})</small></button>
+            <button type="button" data-cmd="levels">Levels <small>made by other players</small></button>
+            <button type="button" data-cmd="leaderboards">Leaderboards <small>Daily and Infinite</small></button>
+            <button type="button" data-cmd="editor">Level editor <small>build your own</small></button>
+          </div>
           <div class="menu-party" hidden>
             <button type="button" data-cmd="party-new" class="menu-primary">Create a party</button>
             <div class="menu-party-join">
@@ -41,9 +50,7 @@ export class Menu {
               <button type="button" data-cmd="party-join">Join</button>
             </div>
           </div>
-          <button type="button" data-cmd="levels">Levels <small>play levels made by other players</small></button>
-          <button type="button" data-cmd="editor">Level editor <small>build your own levels</small></button>
-          <button type="button" data-cmd="settings">Settings</button>
+          <button type="button" data-cmd="settings" class="menu-small">Settings</button>
         </div>
         <div class="menu-replays" hidden></div>
         <div class="menu-settings" hidden>
@@ -57,6 +64,7 @@ export class Menu {
         </div>
         <p class="menu-keys">Keys: A/D move · Space jump · E item · R restart · Esc pause</p>
         <p class="menu-legal"><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></p>
+        </div>
       </div>
     `;
     parent.appendChild(this.root);
@@ -116,6 +124,7 @@ export class Menu {
       if (cmd === 'party-new') location.search = 'party=new';
       if (cmd === 'editor') location.search = 'editor';
       if (cmd === 'levels') location.search = 'levels';
+      if (cmd === 'leaderboards') location.search = 'leaderboards';
       if (cmd === 'party-join') joinParty();
       const watch = e.target.closest('[data-watch]')?.dataset.watch;
       if (watch) location.search = `run=${watch}`;
