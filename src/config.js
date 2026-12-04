@@ -119,6 +119,10 @@ export const CONFIG = {
     // (added) At this fall speed / DEATH_IMPACT_SPEED the screen is fully black
     // and white and the whoosh is at full volume. Linear in between.
     DANGER_FULL_RATIO: 1.1,
+    // (added) At this fall speed / lethal impact speed (1 = a flat landing
+    // would kill) the rope can't be fired and Double Jump doesn't work, so a
+    // fatal fall can't be saved (or used to skip a section).
+    ABILITY_LOCK_RATIO: 1,
     DEATH_RESTART_DELAY: 0.6, // seconds of death feedback before restart
 
     // (added) Death feedback, presentation only.

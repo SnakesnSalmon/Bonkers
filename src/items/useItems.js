@@ -12,8 +12,9 @@
  *    PLACED_PLATFORM_LIFETIME seconds (0 = for good). Gone when out of charges.
  *  - Rope: fires upward; attaches to the nearest platform surface inside the
  *    aim cone and within reach (wrapped: rays also hit the wrap ghost bodies).
- *    Pressing again while attached lets go. The swinging itself is in
- *    player.js.
+ *    Pressing again while attached lets go. It can't be fired while the ball
+ *    falls at a lethal speed (Player.tooFastToSave). The swinging itself is
+ *    in player.js.
  */
 import { Vec2 } from '../../vendor/planck.mjs';
 import { CONFIG as C } from '../config.js';
@@ -55,6 +56,11 @@ export function updateItems(game, frame, dt) {
       return;
     }
     if (player.cooldowns.rope > 0) return;
+    // Already falling at a lethal speed: the rope can't catch the ball.
+    if (player.tooFastToSave) {
+      player.ropeMissTick = game.tickCount;
+      return;
+    }
     const hit = aimRope(game, ropeLength(item.level));
     if (hit) {
       player.attachRope(hit, ropeLength(item.level));

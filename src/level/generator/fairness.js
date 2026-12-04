@@ -52,6 +52,8 @@ export function ability(margin, stats = null) {
     // Mid-air abilities (assist checks).
     airJumpV: s.airJumps > 0 ? s.airJumpVelocity : 0,
     airBrakeMult: s.airBrake ? s.airBrakeMult : 1,
+    // Falling this fast, the rope and Double Jump don't work (Player.tooFastToSave).
+    lockSpeed: s.deathImpactSpeed * C.death.ABILITY_LOCK_RATIO,
   };
 }
 
@@ -181,12 +183,16 @@ function fly(st, launch, aimX, target, obstacles, ab, act = null) {
     if (i * dt >= actAt) {
       actAt = Infinity;
       if (act.kind === 'stop') return { result: 'stopped', x, y, vx, vy, points, t: i * dt };
-      if (act.kind === 'airJump') vy = Math.max(vy, ab.airJumpV);
+      // (Double Jump does nothing at a lethal fall speed: act.at stays unset.)
+      if (act.kind === 'airJump' && -vy < ab.lockSpeed) {
+        vy = Math.max(vy, ab.airJumpV);
+        act.at = i * dt;
+      }
       if (act.kind === 'brake') {
         vx *= ab.airBrakeMult;
         vy *= ab.airBrakeMult;
+        act.at = i * dt;
       }
-      act.at = i * dt;
     }
     // Air steering toward aimX, like a player: estimate time until reaching
     // the target's height and the horizontal speed needed to get there.
@@ -668,6 +674,7 @@ export function evaluateAssist(kind, launches, targetPoly, obstacles, ab, opts =
                 second: { launch: res2.launch, speed: res2.speed, jump: res2.jump, jumpV: res2.jumpV, aimX: res2.aimX },
               };
             } else if (kind === 'rope') {
+              if (-st.vy >= ab.lockSpeed) continue; // too fast to fire the rope
               const maxLen = C.items.ROPE_LENGTH_BY_LEVEL[0];
               const anchor = ropeAnchor(st.x, st.y, maxLen, polys);
               if (!anchor) continue;

@@ -197,6 +197,14 @@ export class Player {
   }
 
   /**
+   * Falling at (or past) the speed a flat landing would kill at
+   * (ABILITY_LOCK_RATIO): the rope can't be fired and Double Jump doesn't work.
+   */
+  get tooFastToSave() {
+    return this.fallSpeed >= this.stats.deathImpactSpeed * C.death.ABILITY_LOCK_RATIO;
+  }
+
+  /**
    * Debug flight (F): the ball floats with no gravity, passes through
    * platforms (its fixture becomes a sensor, so there are no collisions,
    * impacts or ground contacts) and is steered in four directions at
@@ -276,10 +284,11 @@ export class Player {
     if (this.grounded && s.rollingDamping > 0) this.applyRollingDamping(s, dt);
 
     // Jump (grounded or within coyote time; buffered presses count).
-    // Otherwise, in mid-air, a fresh press uses an air jump (Double Jump).
+    // Otherwise, in mid-air, a fresh press uses an air jump (Double Jump),
+    // unless the ball is already falling at a lethal speed.
     const canJump = (this.grounded || this.coyoteTimer > 0) && this.groundLockout <= 0;
     if (this.jumpBufferTimer > 0 && canJump) this.startJump(s);
-    else if (jumpPressed && !ropeJumped && !this.grounded && this.airJumpsLeft > 0) this.airJump(s);
+    else if (jumpPressed && !ropeJumped && !this.grounded && this.airJumpsLeft > 0 && !this.tooFastToSave) this.airJump(s);
     if (this.jumpActive) this.updateVariableJump(frame.jump, s, dt);
 
     this.updateAbilities(frame, s, dt);

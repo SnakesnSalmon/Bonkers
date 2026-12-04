@@ -653,6 +653,14 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
     direction blended with up by `JUMP_NORMAL_BLEND`), E lets go too. Joints
     make no contacts, so rope jerks never kill. The anchor moves with the ball
     across the wrap.
+  - **No saving a fatal fall** (added later): while the ball falls at
+    `ABILITY_LOCK_RATIO` × the lethal impact speed or faster (the point
+    where a flat landing kills, `Player.tooFastToSave`), the rope can't be
+    fired (the HUD says "falling too fast"; it costs no cooldown) and
+    Double Jump does nothing (the air jump is kept). So neither can be used
+    to dive through a section and catch yourself at the bottom. The
+    generator's assist planning (`fairness.js`, `lockSpeed`) follows the
+    same rule, so Infinite never asks for either at that speed.
 - **Assist gaps.** Below `ASSIST_REQUIRED_START_DEPTH`, a share of placements
   (`ASSIST_GAP_CHANCE_START` growing toward `_MAX`) becomes an assist gap: a
   wide gap or a long drop (`ASSIST_DROP_SHARE`) sized beyond what the base

@@ -310,7 +310,7 @@ export class Hud {
       const cd = player.cooldowns?.rope ?? 0;
       let state;
       if (it.def.id === 'checkpoint') state = it.checkpoint ? 'planted' : 'E on the ground to plant';
-      else if (it.def.id === 'rope') state = player.rope ? 'attached · jump to let go' : cd > 0 ? `${cd.toFixed(1)} s` : 'E to fire';
+      else if (it.def.id === 'rope') state = player.rope ? 'attached · jump to let go' : player.tooFastToSave ? 'falling too fast' : cd > 0 ? `${cd.toFixed(1)} s` : 'E to fire';
       else state = 'E to place';
       const cooling = it.def.id === 'rope' && cd > 0 && !player.rope;
       const uses = it.charges !== null && it.def.usesLabel ? `<span class="hud-item-uses"><b>×${it.charges}</b> ${it.def.usesLabel}</span>` : '';

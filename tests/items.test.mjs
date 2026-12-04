@@ -238,3 +238,39 @@ test('infinite: a checkpoint respawn brings back the released chunks around it',
   assert.ok(!pl.dead && pl.grounded, 'standing at the checkpoint');
   assert.equal(pl.item, null, 'the single respawn is used up');
 });
+
+test('falling at a lethal speed: the rope and Double Jump do nothing (no saving a fatal fall)', () => {
+  const lethal = C.death.DEATH_IMPACT_SPEED * C.death.ABILITY_LOCK_RATIO;
+  // Rope: a platform overhead in reach. Too fast: no rope, no cooldown, the fall goes on.
+  let g = world([box(20, 40, 20, 21)]);
+  let pl = g.player;
+  pl.item = newItem(ITEM_BY_ID.rope, 1);
+  run(g, 1);
+  put(g, 30, 13, 0, -(lethal + 2));
+  assert.ok(pl.tooFastToSave);
+  press(g);
+  assert.ok(!pl.rope, 'the rope did not fire');
+  assert.equal(pl.cooldowns.rope, 0, 'and costs nothing: it works again once slower');
+  assert.ok(pl.velocity.y < -lethal, 'still falling fast');
+  // Just under the limit it still works.
+  put(g, 30, 13, 0, -(lethal - 2));
+  assert.ok(!pl.tooFastToSave);
+  press(g);
+  assert.ok(pl.rope, 'below the limit the rope catches');
+
+  // Double Jump: too fast, the jump press does nothing and the air jump is kept.
+  g = world();
+  pl = g.player;
+  pl.modifiers = [{ def: MODIFIER_BY_ID.doubleJump, stacks: 1 }];
+  run(g, 1);
+  put(g, 30, 0, 0, -(lethal + 2));
+  pl.airJumpsLeft = 1;
+  press(g, { jump: true });
+  assert.equal(pl.airJumpsLeft, 1, 'not used');
+  assert.ok(pl.velocity.y < -lethal, `no jump (vy=${pl.velocity.y.toFixed(1)})`);
+  put(g, 30, 0, 0, -(lethal - 2));
+  pl.airJumpsLeft = 1;
+  press(g, { jump: true });
+  assert.equal(pl.airJumpsLeft, 0, 'used below the limit');
+  assert.ok(pl.velocity.y > 0, `jumped (vy=${pl.velocity.y.toFixed(1)})`);
+});
