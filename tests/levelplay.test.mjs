@@ -230,3 +230,20 @@ test('test path: where the ball went, and how each run ended (died, fell out, re
     mode.dispose();
   }
 });
+
+test('party race on a custom level: the clock runs from the race start; a time limit counts per try', () => {
+  const mode = new LevelMode(level({ timeLimit: 1 }), { raceClock: true });
+  const g = new Game(mode);
+  try {
+    run(g, Math.round(0.6 / DT)); // no input yet: the race clock runs anyway
+    assert.ok(Math.abs(mode.time(g) - 0.6) < 1e-6, `race clock ${mode.time(g)}`);
+    g.tick(emptyFrame(), new Set(['restart'])); // a new try
+    run(g, Math.round(0.6 / DT));
+    assert.ok(!mode.timeUp, 'this try has only taken 0.6 s');
+    assert.ok(mode.time(g) > 1.1, `the race time keeps counting (${mode.time(g).toFixed(2)})`);
+    run(g, Math.round(0.5 / DT));
+    assert.ok(mode.timeUp, 'over the limit within one try');
+  } finally {
+    mode.dispose();
+  }
+});

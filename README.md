@@ -143,6 +143,12 @@ variable). A page served from your machine finds it automatically
 (`ws://<page host>:2567`), so friends on the same network can join with your
 computer's address, e.g. `http://192.168.1.20:5173/?party=ABCD`.
 
+Once `PARTY_SERVER_URL` points at your online server (below), a page on
+your own computer uses that one too. To try a party server change before
+deploying it, open the game as `http://localhost:5173/?partyServer=local`:
+that tab then uses the server from `npm run server` (`?partyServer=live`
+switches back; this only works on `localhost`).
+
 **Online** (both deploy the repo as is; the server needs Node 22+; check each
 host's current free-tier terms, they change):
 
@@ -527,7 +533,32 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
     recordings (they can be big) until you press Watch.
   - **Sign-in** is one shared block (`online/account.js`) in the browser, the
     level page and the Publish dialog.
-  - Not yet: "Race with friends" (custom levels in parties) is 10f.
+- **10f, custom levels in parties** (`party/partyLevel.js`, `party/lobby.js`,
+  `server/partyRoom.mjs`):
+  - In the party lobby the host's Mode menu has **Custom level**, which opens
+    a picker: My levels, the level editor's current level, or a pasted share
+    code, level link or published level's link. A level page's **Race with
+    friends** makes a new party on that level (`?party=new&raceLevel=<id>`).
+  - The host's game sends the level to the party server (at most
+    `PARTY_MAX_LEVEL_BYTES`). The server checks it with the game's own loader
+    and puts its fingerprint (`levelHash`), name, author and width in the
+    room. Each player's game downloads it, checks the fingerprint, and
+    downloads it again if it doesn't match. **Ready** only works with the right
+    fingerprint (the server checks it too), so everyone races the same version.
+  - Everyone sees the name, author, a small picture and the level's custom
+    rules, which apply to everyone in the race.
+  - The race clock runs from the start, like a party Stage. A level's time
+    limit counts per try (from the latest restart), so a slow first try
+    doesn't lock anyone out. Party times aren't posted to the level's
+    leaderboard.
+  - Results: the host can call a **Rematch** (same level) or pick the **Next
+    level** (back to the lobby with the picker open). The downloaded level is
+    kept for the tab, so a rematch doesn't download it again.
+  - The server's ghost checks use the level's own width (wrap) and top.
+  - The server's message size limit is `PARTY_MAX_LEVEL_BYTES` +
+    `PARTY_MESSAGE_OVERHEAD_BYTES` (Colyseus' default, 4 KB, is too small for
+    a level). A bigger message closes that player's connection, so the game
+    checks the size before sending.
 - **Online Daily and Infinite leaderboards** (main menu → **Leaderboards**,
   `?leaderboards`; `online/boards.js` the screen, `online/scores.js` the
   queries; table `run_scores`, written only by `submit_score`):

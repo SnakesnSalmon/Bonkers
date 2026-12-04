@@ -45,6 +45,7 @@ import { GameEvents } from './ui/events.js';
 import { connectParty, forgetParty } from './party/net.js';
 import { Lobby } from './party/lobby.js';
 import { PartyRace } from './party/race.js';
+import { PartyLevel, sendPartyLevel } from './party/partyLevel.js';
 import { LevelEditor } from './editor/editor.js';
 import { LevelMode } from './modes/levelMode.js';
 import { decodeLevelCode, levelHash } from './level/share.js';
@@ -221,12 +222,22 @@ async function runParty(code) {
     return;
   }
   panel.remove();
+  const raceLevel = code === 'new' ? params.get('raceLevel') : null;
   history.replaceState(null, '', `?party=${room.roomId}`);
   let lobby = null;
   let inRace = false;
   let leaving = false;
+  // A custom level race: the level, downloaded from the party and checked (10f).
+  const partyLevel = new PartyLevel(room, {
+    onChange: () => {
+      lobby?.render();
+      follow();
+    },
+    onError: (message) => lobby?.notice(message),
+  });
   const leave = async () => {
     leaving = true;
+    partyLevel.destroy();
     forgetParty(room.roomId);
     try {
       await room.leave();
@@ -244,24 +255,37 @@ async function runParty(code) {
     const s = room.state;
     const me = s.players?.get(room.sessionId);
     if (inRace || !me?.racing) return;
-    if (s.phase === 'countdown') {
+    // A custom level we don't have yet (the right version): wait for the download.
+    const level = s.mode === 'level' ? (partyLevel.ready ? partyLevel.level : null) : undefined;
+    if (s.phase === 'countdown' && level !== null) {
       inRace = true;
       lobby?.destroy();
       lobby = null;
       canvas.hidden = false;
-      runGame(null, { room, onLeave: leave });
+      runGame(null, { room, onLeave: leave, level });
     } else if (s.phase === 'race') {
-      room.send('forfeit'); // back mid-race without our game (page reloaded): out of this one
+      room.send('forfeit'); // back mid-race without our game (page reloaded, or no level): out of this one
     }
   };
-  lobby = new Lobby(uiRoot, room, { onLeave: leave });
+  lobby = new Lobby(uiRoot, room, { onLeave: leave, partyLevel });
   room.onStateChange(follow);
   follow();
+  // "Race with friends" on a level page: the new party starts on that level.
+  if (raceLevel) {
+    try {
+      const client = await getClient();
+      if (!client) throw new Error("online levels aren't set up in this copy of the game");
+      const { level } = await fetchLevel(client, raceLevel);
+      sendPartyLevel(room, level, raceLevel);
+    } catch (err) {
+      lobby?.notice(`Couldn't load that level: ${err.message}`);
+    }
+  }
 }
 
 /**
  * @param {object|null} replay  a recording to watch instead of playing
- * @param {{room: object, onLeave: () => void}|null} party  a party race (party/race.js)
+ * @param {{room: object, onLeave: () => void, level?: object}|null} party  a party race (party/race.js); level: a custom level race's level
  * @param {{level: object, from?: object, test?: boolean, onExit?: () => void, online?: {client: object, id: string, version: number}}|null} custom  a custom level (online: a published one)
  * @param {{onExit?: () => void}} [opts]  onExit: where Esc / ☰ go instead of the menu (a replay watched from a leaderboard)
  */
@@ -286,6 +310,7 @@ function runGame(replay = null, party = null, custom = null, opts = {}) {
       // The race: everyone on the room's mode and seed; the stage clock runs from the start.
       const { mode: m, seed } = party.room.state;
       if (m === 'infinite') return new InfiniteMode(seed, { party: true });
+      if (m === 'level') return new LevelMode(party.level, { raceClock: true }); // a try's time limit counts per try
       return new StageMode(seed, { daily: m === 'daily', raceClock: true });
     }
     if (custom) return new LevelMode(custom.level, { from: custom.from, test: custom.test });
@@ -304,8 +329,8 @@ function runGame(replay = null, party = null, custom = null, opts = {}) {
   let game = makeGame();
   const renderer = new Renderer(canvas);
   const modeTitle =
-    mode.name === 'level' ? `${custom.test ? 'testing' : 'level'} · ${mode.label}` : mode.name === 'test' ? 'test level' : mode.name === 'infinite' ? `infinite · seed ${mode.seed}` : mode.daily ? mode.label : `stage · seed ${mode.seed}`;
-  const title = replay ? `replay · ${modeTitle}` : party ? `party ${party.room.roomId} · ${party.room.state.mode}` : modeTitle;
+    mode.name === 'level' ? `${custom?.test ? 'testing' : 'level'} · ${mode.label}` : mode.name === 'test' ? 'test level' : mode.name === 'infinite' ? `infinite · seed ${mode.seed}` : mode.daily ? mode.label : `stage · seed ${mode.seed}`;
+  const title = replay ? `replay · ${modeTitle}` : party ? `party ${party.room.roomId} · ${party.level ? party.level.name : party.room.state.mode}` : modeTitle;
   let race = null;
   const hud = new Hud(uiRoot, { title, onMenu: () => (race ? race.keydown({ code: 'Escape' }, game) : leave()) });
   if (custom?.test) hud.setTestMode();
@@ -322,7 +347,7 @@ function runGame(replay = null, party = null, custom = null, opts = {}) {
   // watched or shared, and a ranked result goes to the leaderboard.
   // (Party runs are recorded too, but never ranked: boardFor('party') is null.)
   const runKind = party ? 'party' : mode.name === 'infinite' ? 'infinite' : mode.daily ? 'daily' : mode.name;
-  const newRecorder = () => new RunRecorder({ mode: runKind, seed: mode.seed ?? '', name: profile.name, color: profile.color, level: custom ? levelHash(custom.level) : undefined });
+  const newRecorder = () => new RunRecorder({ mode: runKind, seed: mode.seed ?? '', name: profile.name, color: profile.color, level: custom || party?.level ? levelHash(custom?.level ?? party.level) : undefined });
   let recorder = replay ? null : newRecorder();
   let lastRun = null; // recording of the attempt that just ended
   let lastRunAttempt = -1;

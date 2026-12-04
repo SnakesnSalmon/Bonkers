@@ -13,7 +13,9 @@ import { PartyRoom } from './partyRoom.mjs';
 
 /** Start a party server on `port`; returns the Colyseus Server (tests close it with gracefullyShutdown(false)). */
 export async function startPartyServer(port = Number(process.env.PORT) || C.party.PARTY_SERVER_PORT) {
-  const server = new Server({ transport: new WebSocketTransport({ pingInterval: 5000, pingMaxRetries: 3 }) });
+  // maxPayload: the largest message a player may send (a custom level, 10f); bigger ones close the connection.
+  const maxPayload = C.party.PARTY_MAX_LEVEL_BYTES + C.party.PARTY_MESSAGE_OVERHEAD_BYTES;
+  const server = new Server({ transport: new WebSocketTransport({ pingInterval: 5000, pingMaxRetries: 3, maxPayload }) });
   server.define('party', PartyRoom);
   await server.listen(port);
   return server;

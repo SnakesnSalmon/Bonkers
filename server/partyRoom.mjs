@@ -5,7 +5,8 @@
  * matchmaking. Up to PARTY_MAX_PLAYERS.
  *
  * Phases:
- *   lobby      players, ready-up; the host picks mode (stage/daily/infinite) and seed
+ *   lobby      players, ready-up; the host picks mode (stage/daily/infinite) and
+ *              seed, or a custom level (Milestone 10f, below)
  *   countdown  PARTY_COUNTDOWN seconds after the host starts (everyone ready)
  *   race       each client runs its own physics; positions are relayed to the
  *              others (ghosts); the room keeps progress and placements
@@ -19,6 +20,14 @@
  * plausible positions, chat length/rate and a word filter. Full anti-cheat
  * comes with run recordings (replay/runs.js verifyRun) later.
  *
+ * Custom levels (mode 'level', Milestone 10f): the host sends the level JSON
+ * ('level', at most PARTY_MAX_LEVEL_BYTES; a published one also names its id).
+ * The server checks it with the game's own loader (parseLevel), keeps it, and
+ * puts its fingerprint (levelHash), name, author, id and width in the state.
+ * Each player asks for it ('getLevel' -> 'levelData'), checks the hash
+ * itself, and can only be ready with the right hash, so everyone races the
+ * same version. Stage, daily and infinite are unchanged.
+ *
  * Reconnects: a dropped player may come back within PARTY_RECONNECT_GRACE
  * seconds (same seat, same results). If the host leaves, the next player
  * (by join order) becomes host.
@@ -26,9 +35,12 @@
 import { Room } from '@colyseus/core';
 import { schema, t } from '@colyseus/schema';
 import { CONFIG as C } from '../src/config.js';
+import { parseLevel } from '../src/level/format.js';
+import { levelHash } from '../src/level/share.js';
 
 const P = () => C.party;
-const MODES = ['stage', 'daily', 'infinite'];
+const MODES = ['stage', 'daily', 'infinite', 'level'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
 
 export const PartyPlayer = schema(
@@ -58,6 +70,12 @@ export const PartyState = schema(
     round: t.number(),
     countdown: t.number(), // seconds left (countdown phase)
     players: t.map(PartyPlayer),
+    // Custom level (mode 'level'): its fingerprint and what the lobby shows.
+    levelHash: t.string(),
+    levelName: t.string(),
+    levelAuthor: t.string(),
+    levelId: t.string(), // a published level's id ('' = a draft or share code)
+    levelWidth: t.number(),
   },
   'PartyState',
 );
@@ -98,6 +116,13 @@ export class PartyRoom extends Room {
     this.state.mode = 'stage';
     this.state.seed = String(Math.floor(Math.random() * 1e6));
     this.state.round = 0;
+    this.state.levelHash = '';
+    this.state.levelName = '';
+    this.state.levelAuthor = '';
+    this.state.levelId = '';
+    this.state.levelWidth = 0;
+    this.levelJson = null; // the custom level (checked, as JSON text)
+    this.levelTop = 50; // highest y a ball can plausibly be at
     this.joins = 0;
     /** sessionId -> {lastPos: {x, y, r, at}, posTimes: number[], chatAt: number} */
     this.net = new Map();
@@ -113,6 +138,8 @@ export class PartyRoom extends Room {
     this.onMessage('end', (client) => this.isHost(client) && this.state.phase === 'race' && this.endRace());
     this.onMessage('rematch', (client) => this.onRematch(client));
     this.onMessage('chat', (client, msg) => this.onChat(client, msg));
+    this.onMessage('level', (client, msg) => this.onLevel(client, msg));
+    this.onMessage('getLevel', (client) => this.onGetLevel(client));
     this.onMessage('*', () => {}); // unknown messages: ignored
   }
 
@@ -142,7 +169,7 @@ export class PartyRoom extends Room {
     p.racing = false;
     this.resetProgress(p);
     this.state.players.set(client.sessionId, p);
-    this.net.set(client.sessionId, { posTimes: [], chatAt: -Infinity, lastPos: null });
+    this.net.set(client.sessionId, { posTimes: [], chatAt: -Infinity, lastPos: null, levelAt: -Infinity });
     if (!this.state.hostId) this.state.hostId = client.sessionId;
     this.notice(`${p.name} joined`);
   }
@@ -201,7 +228,8 @@ export class PartyRoom extends Room {
 
   onSettings(client, msg) {
     if (!this.isHost(client) || this.state.phase !== 'lobby') return;
-    if (MODES.includes(msg?.mode)) this.state.mode = msg.mode;
+    // A custom level only once one has been sent.
+    if (MODES.includes(msg?.mode) && (msg.mode !== 'level' || this.levelJson)) this.state.mode = msg.mode;
     if (typeof msg?.seed === 'string') this.state.seed = msg.seed.trim().slice(0, 32) || this.state.seed;
     // Settings changed: everyone confirms again.
     this.state.players.forEach((p) => (p.ready = false));
@@ -209,7 +237,46 @@ export class PartyRoom extends Room {
 
   onReady(client, msg) {
     const p = this.state.players.get(client.sessionId);
-    if (p && this.state.phase === 'lobby') p.ready = !!msg?.ready;
+    if (!p || this.state.phase !== 'lobby') return;
+    // A custom level: ready only with the level itself (the right version).
+    if (msg?.ready && this.state.mode === 'level' && msg.level !== this.state.levelHash) return;
+    p.ready = !!msg?.ready;
+  }
+
+  /** The host sends a custom level: checked like any level from a player, then kept. */
+  onLevel(client, msg) {
+    if (!this.isHost(client) || this.state.phase !== 'lobby') return;
+    const json = typeof msg?.json === 'string' ? msg.json : '';
+    if (!json || json.length > P().PARTY_MAX_LEVEL_BYTES) {
+      client.send('levelError', { message: `That level is too big to race (over ${Math.round(P().PARTY_MAX_LEVEL_BYTES / 1000)} KB).` });
+      return;
+    }
+    let level;
+    try {
+      level = parseLevel(json).level;
+    } catch (err) {
+      client.send('levelError', { message: `That level can't be raced: ${err?.message ?? 'it is broken'}` });
+      return;
+    }
+    this.levelJson = JSON.stringify(level);
+    this.levelTop = Math.max(level.start.y, ...level.platforms.flatMap((pf) => pf.points.map((q) => q[1]))) + 50;
+    this.state.levelHash = levelHash(level);
+    this.state.levelName = level.name;
+    this.state.levelAuthor = level.author ?? '';
+    this.state.levelId = typeof msg?.id === 'string' && UUID.test(msg.id) ? msg.id : '';
+    this.state.levelWidth = level.stageWidth;
+    this.state.mode = 'level';
+    this.state.players.forEach((p) => (p.ready = false));
+  }
+
+  /** A player asks for the custom level (at most a few times a second). */
+  onGetLevel(client) {
+    const net = this.net.get(client.sessionId);
+    if (!net || !this.levelJson) return;
+    const now = this.clock.currentTime;
+    if (now - net.levelAt < 500) return;
+    net.levelAt = now;
+    client.send('levelData', { hash: this.state.levelHash, json: this.levelJson });
   }
 
   allReady() {
@@ -239,7 +306,7 @@ export class PartyRoom extends Room {
       this.countdownTimer.clear();
       this.state.phase = 'race';
       this.raceStartedAt = this.clock.currentTime;
-      this.broadcast('start', { mode: this.state.mode, seed: this.state.seed, round: this.state.round });
+      this.broadcast('start', { mode: this.state.mode, seed: this.state.seed, round: this.state.round, level: this.state.mode === 'level' ? this.state.levelHash : '' });
     }, 1000);
   }
 
@@ -259,11 +326,13 @@ export class PartyRoom extends Room {
     // Plausibility.
     const { x, y, vx, vy, a = 0, r = 0 } = msg ?? {};
     if (!finite(x, y, vx, vy, a, r)) return;
-    if (Math.hypot(vx, vy) > P().PARTY_MAX_SPEED || y > 50) return;
+    const level = this.state.mode === 'level';
+    if (Math.hypot(vx, vy) > P().PARTY_MAX_SPEED || y > (level ? this.levelTop : 50)) return;
     const last = net.lastPos;
     if (last && last.r === r) {
       const dt = (now - last.at) / 1000;
-      const dx = Math.min(Math.abs(x - last.x), C.world.STAGE_WIDTH - Math.abs(x - last.x)); // wrapped
+      const W = level ? this.state.levelWidth : C.world.STAGE_WIDTH;
+      const dx = Math.min(Math.abs(x - last.x), Math.abs(W - Math.abs(x - last.x))); // wrapped
       const moved = Math.hypot(dx, y - last.y);
       if (moved > P().PARTY_MAX_SPEED * dt + P().PARTY_MAX_JUMP) return;
     }

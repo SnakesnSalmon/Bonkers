@@ -8,6 +8,10 @@
  * the stage width, wrap-around (off = solid side walls), the starting item and
  * modifiers (given again on every restart), and an optional time limit
  * (running out ends the attempt, like a death).
+ *
+ * In a party race (raceClock, Milestone 10f) the clock runs from the race's
+ * start through every restart, like Stage races; a time limit then counts
+ * per try (from the latest (re)start), so a slow start never locks anyone out.
  */
 import { CONFIG as C } from '../config.js';
 import { loadLevel } from '../level/format.js';
@@ -21,9 +25,9 @@ import { formatTime } from '../ui/hud.js';
 export class LevelMode {
   /**
    * @param {object} level  a checked level (format.js parseLevel)
-   * @param {{from?: {x:number, y:number}|null, test?: boolean}} [opts]
+   * @param {{from?: {x:number, y:number}|null, test?: boolean, raceClock?: boolean}} [opts]
    *   from: start somewhere else (the editor's "test from the cursor");
-   *   test: the editor's test play
+   *   test: the editor's test play; raceClock: a party race (see above)
    */
   constructor(level, opts = {}) {
     this.name = 'level';
@@ -32,13 +36,14 @@ export class LevelMode {
     this.label = level.name;
     this.from = opts.from ?? null;
     this.test = !!opts.test;
+    this.raceClock = !!opts.raceClock;
     this.best = null;
     this.resetRun();
   }
 
   resetRun() {
     this.goalReached = false;
-    this.startTick = null;
+    this.startTick = this.raceClock ? 0 : null; // the first input's tick; a race: its start
     this.finishTick = null;
     this.timeUp = false;
     this.usedDebug = false; // debug flight / perk menu: not a real clear (can't be published)
@@ -99,7 +104,7 @@ export class LevelMode {
       return;
     }
     // Out of time: the attempt ends like a death.
-    if (this.timeLimit > 0 && this.time(game) >= this.timeLimit) {
+    if (this.timeLimit > 0 && this.tryTime(game) >= this.timeLimit) {
       this.timeUp = true;
       game.killPlayer();
     }
@@ -110,6 +115,12 @@ export class LevelMode {
     return ((this.finishTick ?? game.tickCount) - this.startTick) * C.world.FIXED_TIMESTEP;
   }
 
+  /** The time that counts against a time limit: the whole run, or (a race) this try. */
+  tryTime(game) {
+    if (!this.raceClock) return this.time(game);
+    return Math.max(0, ((this.finishTick ?? game.tickCount) - game.attemptStartTick) * C.world.FIXED_TIMESTEP);
+  }
+
   /** 0 at the start, 1 at the goal. */
   progress(game) {
     return Math.min(1, Math.max(0, (this.startY - game.player.position.y) / this.stageDepth));
@@ -117,7 +128,7 @@ export class LevelMode {
 
   /** HUD line under the timer. */
   hudBest(game) {
-    if (this.timeLimit > 0) return `Time limit ${formatTime(this.timeLimit)} · ${formatTime(Math.max(0, this.timeLimit - this.time(game)))} left`;
+    if (this.timeLimit > 0) return `Time limit ${formatTime(this.timeLimit)} · ${formatTime(Math.max(0, this.timeLimit - this.tryTime(game)))} left`;
     return this.test ? 'Test play' : this.level.name;
   }
 

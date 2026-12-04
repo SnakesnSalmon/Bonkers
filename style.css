@@ -1213,6 +1213,91 @@ body.touch-ui .hud-hint {
 .lobby-settings input[name='seed'] {
   width: 130px;
 }
+/* Custom level race (10f): the level everyone races, and the host's picker. */
+.lobby-level {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.lobby-level[hidden],
+.lobby-picker[hidden] {
+  display: none;
+}
+.lobby-level-pic {
+  flex: none;
+  border-radius: 6px;
+}
+.lobby-level-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.lobby-level-name {
+  font-weight: 800;
+  font-size: 16px;
+}
+.lobby-level-name a {
+  color: inherit;
+}
+.lobby-level-by,
+.lobby-level-wait {
+  opacity: 0.75;
+}
+.lobby-level .lv-rules ul {
+  margin: 2px 0 0;
+  padding-left: 18px;
+}
+.lobby-level-info button {
+  align-self: flex-start;
+}
+.lobby-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(166, 107, 255, 0.12);
+  border: 1px solid rgba(166, 107, 255, 0.4);
+}
+.picker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.picker-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.picker-paste span {
+  display: flex;
+  gap: 6px;
+}
+.picker-paste input {
+  flex: 1;
+  min-width: 0;
+}
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.lobby-card .picker-item {
+  text-align: left;
+}
+.picker-empty {
+  margin: 0;
+  opacity: 0.7;
+}
 .lobby-status {
   margin: 6px 0 10px;
   opacity: 0.75;

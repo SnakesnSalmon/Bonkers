@@ -25,9 +25,30 @@ export function loadSdk() {
   return sdkPromise;
 }
 
+// Testing a party server change before it's deployed: on a page served from
+// this machine, ?partyServer=local makes this tab use a party server running
+// here (npm run server) instead of PARTY_SERVER_URL (?partyServer=live: back).
+const LOCAL_KEY = 'bonkers.partyServerLocal';
+const onThisMachine = () => ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname);
+try {
+  const want = new URLSearchParams(location.search).get('partyServer');
+  if (want && onThisMachine()) {
+    if (want === 'local') sessionStorage.setItem(LOCAL_KEY, '1');
+    else sessionStorage.removeItem(LOCAL_KEY);
+  }
+} catch {
+  // not in a browser (tests), or no storage
+}
+
 /** The party server's address: PARTY_SERVER_URL, or this page's host on PARTY_SERVER_PORT. */
 export function serverUrl() {
-  if (C.party.PARTY_SERVER_URL) return C.party.PARTY_SERVER_URL;
+  let local = false;
+  try {
+    local = onThisMachine() && sessionStorage.getItem(LOCAL_KEY) === '1';
+  } catch {
+    local = false;
+  }
+  if (C.party.PARTY_SERVER_URL && !local) return C.party.PARTY_SERVER_URL;
   const secure = location.protocol === 'https:';
   return `${secure ? 'wss' : 'ws'}://${location.hostname || 'localhost'}:${C.party.PARTY_SERVER_PORT}`;
 }

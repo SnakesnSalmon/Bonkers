@@ -8,12 +8,14 @@
  *   - infinite: perk popups don't pause, the game runs in slow motion
  *     (PARTY_PERK_SLOWMO_SCALE) for PARTY_PERK_CHOICE_TIME seconds, then the
  *     first card is picked; after our run ends, we watch the others (←/→);
- *   - the results screen (the host can call a rematch), chat, leaving.
+ *   - the results screen (the host can call a rematch, or on a custom level
+ *     go back to the lobby to pick the next level), chat, leaving.
  */
 import { CONFIG as C } from '../config.js';
 import { formatTime } from '../ui/hud.js';
 import { GhostBuffer } from './ghosts.js';
 import { ChatBox } from './chat.js';
+import { PICK_LEVEL_KEY } from './lobby.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const now = () => performance.now() / 1000;
@@ -64,6 +66,14 @@ export class PartyRace {
       if (act === 'resume') this.menuEl.hidden = true;
       if (act === 'leave') opts.onLeave();
       if (act === 'rematch') room.send('rematch');
+      if (act === 'next-level') {
+        try {
+          sessionStorage.setItem(PICK_LEVEL_KEY, '1'); // the lobby opens the level picker after the reload
+        } catch {
+          // no storage: pick from the lobby's Change level button
+        }
+        room.send('rematch');
+      }
       if (act === 'end') {
         room.send('end');
         this.menuEl.hidden = true;
@@ -308,7 +318,7 @@ export class PartyRace {
       <ol>${rows
         .map((r) => `<li class="${r.mine ? 'mine' : ''}"><b>${r.place}</b><span class="dot" style="background:${esc(r.color)}"></span><span class="name">${esc(r.name)}</span><span class="v">${inf ? `depth ${Math.floor(r.depth)}` : r.finished ? formatTime(r.time) : `DNF · ${Math.floor(r.depth)} m`}</span></li>`)
         .join('')}</ol>
-      <div class="results-actions">${host ? '<button type="button" data-act="rematch">Rematch</button>' : '<span>Waiting for the host…</span>'}<button type="button" data-act="leave">Leave</button></div>`;
+      <div class="results-actions">${host ? `<button type="button" data-act="rematch">Rematch</button>${this.mode === 'level' ? '<button type="button" data-act="next-level">Next level</button>' : ''}` : '<span>Waiting for the host…</span>'}<button type="button" data-act="leave">Leave</button></div>`;
     if (html !== this.resultsHtml) {
       this.resultsHtml = html;
       this.resultsEl.innerHTML = html;

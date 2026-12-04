@@ -370,6 +370,7 @@ export async function showLevelPage(parent, id, { onBack }) {
           ${rules.length ? `<div class="lv-rules"><b>Custom rules</b><ul>${rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
           <div class="lv-actions">
             <button type="button" data-act="play" class="lv-primary">▶ Play</button>
+            <button type="button" data-act="race" title="Make a party that races this level">Race with friends</button>
             <button type="button" data-act="like" class="${liked ? 'on' : ''}" aria-pressed="${liked}">${liked ? '♥ Liked' : '♡ Like'}</button>
             <button type="button" data-act="copy">Copy link</button>
             <button type="button" data-act="watch" data-user="creator">Watch the creator's clear</button>
@@ -440,6 +441,7 @@ export async function showLevelPage(parent, id, { onBack }) {
     const act = b.dataset.act;
     try {
       if (act === 'play') go(`levelId=${id}&play=1`);
+      else if (act === 'race') go(`party=new&raceLevel=${id}`);
       else if (act === 'watch') go(`levelId=${id}&watch=${encodeURIComponent(b.dataset.user)}`);
       else if (act === 'copy') {
         const url = onlineLevelLink(id);

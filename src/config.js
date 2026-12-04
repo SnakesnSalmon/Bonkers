@@ -478,6 +478,7 @@ export const CONFIG = {
     PARTY_SERVER_PORT: 2567,
     PARTY_GHOST_ALPHA: 0.45, // (added) other players' balls: opacity
     PARTY_MAX_LEVEL_BYTES: 200000, // Milestone 10: largest custom level the host may send through the server
+    PARTY_MESSAGE_OVERHEAD_BYTES: 4096, // (added) room for the message wrapping on top of that (the server's message size limit is the sum)
     // (added) Words the server masks in chat (lowercase; matched as whole words).
     CHAT_FILTER_WORDS: ['fuck', 'shit', 'bitch', 'cunt', 'asshole', 'dick', 'bastard', 'slut', 'whore', 'fag', 'retard', 'nigger', 'nigga'],
     // (added) Server-side sanity limits for position updates (no anti-cheat yet).
