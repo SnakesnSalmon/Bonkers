@@ -88,6 +88,22 @@ export class LevelEditor {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+    // ?editor&open=<My levels id>: a level page's "Edit in the editor" (10e).
+    const openId = new URLSearchParams(location.search).get('open');
+    if (openId) {
+      history.replaceState(null, '', `${location.pathname}?editor`);
+      this.openFromMyLevels(openId);
+    }
+  }
+
+  /** Open a My levels entry, first keeping the current draft in My levels if it isn't saved there. */
+  openFromMyLevels(id) {
+    const entry = this.myLevels()[id];
+    if (!entry || id === this.localId) return;
+    const saved = this.localId && JSON.stringify(this.myLevels()[this.localId]?.level) === JSON.stringify(this.level);
+    const blank = JSON.stringify(this.level) === JSON.stringify(newLevel());
+    if (!saved && !blank && this.saveToMyLevels(true)) this.toast('Your previous draft was kept in My levels', 3);
+    this.openLevel(entry.level, id);
   }
 
   get level() {

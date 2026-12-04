@@ -25,7 +25,7 @@ export function newLevel() {
     author: '',
     description: '',
     rules: {},
-    stageWidth: 60,
+    stageWidth: E().EDITOR_NEW_LEVEL_STAGE_WIDTH,
     stageHeight: 200,
     start: { x: 30, y: C.ball.BALL_RADIUS + 0.05 },
     goal: { x: 0, y: -200, width: 60 },

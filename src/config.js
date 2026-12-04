@@ -402,6 +402,9 @@ export const CONFIG = {
     LEVEL_NAME_MAX_LENGTH: 40,
     LEVEL_DESCRIPTION_MAX_LENGTH: 300,
     LEVEL_MAX_BYTES: 200000, // (added) largest level file / share code the loader accepts
+    // (added) a new level's stage width. Like the game's own STAGE_WIDTH, it is
+    // not a "custom rule": only other widths get the Custom rules badge.
+    EDITOR_NEW_LEVEL_STAGE_WIDTH: 60,
   },
 
   // Per-level rules a creator may change ([min, max]; values outside are clamped on load).
@@ -431,6 +434,13 @@ export const CONFIG = {
     LEVEL_BROWSER_PAGE_SIZE: 20,
     LEVEL_LEADERBOARD_SIZE: 50,
     LEVEL_REPORT_HIDE_THRESHOLD: 3,
+    // Level browser filters (10e). Length = stage height; difficulty = share of plays that reach the goal.
+    LEVEL_LENGTH_SHORT_MAX: 400, // (added) shorter than this = "short" (a Stage is ~600)
+    LEVEL_LENGTH_LONG_MIN: 1000, // (added) this tall or more = "long"
+    LEVEL_DIFFICULTY_MIN_PLAYS: 5, // (added) fewer plays than this = no difficulty yet ("new")
+    LEVEL_EASY_CLEAR_RATE: 0.5, // (added) at least this share cleared = "easy"
+    LEVEL_HARD_CLEAR_RATE: 0.15, // (added) less than this share cleared = "hard"
+    LEVEL_SEARCH_MAX_LENGTH: 40, // (added) longest search text
   },
 
   // ===================================================================

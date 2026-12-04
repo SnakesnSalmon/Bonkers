@@ -41,6 +41,7 @@ export class Menu {
               <button type="button" data-cmd="party-join">Join</button>
             </div>
           </div>
+          <button type="button" data-cmd="levels">Levels <small>play levels made by other players</small></button>
           <button type="button" data-cmd="editor">Level editor <small>build your own levels</small></button>
           <button type="button" data-cmd="settings">Settings</button>
         </div>
@@ -114,6 +115,7 @@ export class Menu {
       }
       if (cmd === 'party-new') location.search = 'party=new';
       if (cmd === 'editor') location.search = 'editor';
+      if (cmd === 'levels') location.search = 'levels';
       if (cmd === 'party-join') joinParty();
       const watch = e.target.closest('[data-watch]')?.dataset.watch;
       if (watch) location.search = `run=${watch}`;

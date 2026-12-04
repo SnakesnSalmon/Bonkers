@@ -11,7 +11,8 @@
 import { CONFIG as C } from '../config.js';
 import { load, loadProfile, save } from '../core/storage.js';
 import { formatTime } from '../ui/hud.js';
-import { currentUser, getClient, onAuthChange, onlineConfigured, returningFromSignIn, sendSignInLink, signInError, signInWithGoogle, signOut, verifySignInCode } from '../online/supabase.js';
+import { currentUser, getClient, onAuthChange, onlineConfigured, returningFromSignIn, signInError } from '../online/supabase.js';
+import { accountAction, accountHtml } from '../online/account.js';
 import { onlineErrorMessage, onlineLevelLink, publishLevel, publishProblems, uploadsLeft } from '../online/levels.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -39,8 +40,6 @@ export async function afterSignInLink(ed) {
     ed.toast(`Sign-in didn't work: ${e.message}`);
   }
 }
-
-let sentTo = null; // the email a sign-in link/code was last sent to (kept while the page is open)
 
 export async function openPublish(ed) {
   const body = ed.modal('Publish online', '<p class="ed-dim">Connecting…</p>');
@@ -82,15 +81,7 @@ export async function openPublish(ed) {
           : ''
       }
       <h3>Account</h3>
-      ${
-        user
-          ? `<p>Signed in as <b>${esc(user.email ?? 'you')}</b> <button type="button" data-pub="signout">Sign out</button></p>`
-          : `<p class="ed-dim">Playing and sharing levels need no account; publishing does. Signing in means you agree to the <a href="terms.html" target="_blank" rel="noopener">terms</a> and <a href="privacy.html" target="_blank" rel="noopener">privacy policy</a>.</p>
-             <div class="ed-row"><input type="email" data-pub="email" placeholder="you@example.com" autocomplete="email" value="${esc(sentTo ?? '')}" /><button type="button" data-pub="link">${sentTo ? 'Send again' : 'Email me a sign-in link'}</button></div>
-             ${sentTo ? `<p class="ed-dim">Opened the email on another device (like your phone)? Type the code from it here instead:</p>
-             <div class="ed-row"><input type="text" data-pub="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="code from the email" /><button type="button" data-pub="verify">Sign in with the code</button></div>` : ''}
-             ${C.online.ONLINE_GOOGLE_SIGN_IN ? '<div class="ed-row"><button type="button" data-pub="google">Sign in with Google</button></div>' : ''}`
-      }
+      ${accountHtml(user, { intro: "Playing and sharing levels need no account; publishing does." })}
       <p class="ed-dim">Your name on levels: <b>${esc(profile.name)}</b> (change it in the main menu)</p>
       <h3>Before publishing "${esc(ed.level.name)}"</h3>
       <ul class="ed-checks">
@@ -144,35 +135,14 @@ export async function openPublish(ed) {
   };
 
   body.addEventListener('click', async (e) => {
+    const acct = e.target.closest('[data-acct]')?.dataset.acct;
+    if (acct) return accountAction(acct, body, { msg, rerender: render, beforeLeave: () => ed.saveDraft() });
     const act = e.target.closest('[data-pub]')?.dataset.pub;
     if (!act) return;
     try {
       if (act === 'play') {
         ed.closeModal();
         ed.startTest(false);
-      } else if (act === 'link') {
-        const email = body.querySelector('[data-pub=email]').value.trim();
-        if (!/^\S+@\S+\.\S+$/.test(email)) return msg('Type your email address first.', true);
-        ed.saveDraft();
-        msg('Sending…');
-        await sendSignInLink(email);
-        sentTo = email;
-        note = [`Sign-in email sent to ${email}. Open its link in this browser, or type its code above.`, false];
-        render();
-      } else if (act === 'verify') {
-        const code = body.querySelector('[data-pub=code]').value.replace(/s/g, '');
-        if (!/^d{6,10}$/.test(code)) return msg('Type the code from the email (just the digits).', true);
-        msg('Checking the code…');
-        await verifySignInCode(sentTo, code);
-        note = ['Signed in.', false];
-        render();
-      } else if (act === 'google') {
-        ed.saveDraft();
-        await signInWithGoogle();
-      } else if (act === 'signout') {
-        await signOut();
-        note = null;
-        render();
       } else if (act === 'new' || act === 'update') {
         await publish(act === 'new');
       } else if (act === 'copy') {

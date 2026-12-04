@@ -11,7 +11,8 @@
  *   ?editor          the level editor
  *   ?level=<code>    play a shared custom level (level/share.js); ?level=test is the old test level
  *   ?test=1          the editor's test play (the level comes from this device; Esc returns)
- *   ?levelId=<id>    play a published (online) level (online/levels.js)
+ *   ?levels          the online level browser (online/browser.js; &tab=, &q=, filters, &page=)
+ *   ?levelId=<id>    a published level's page; &play=1 plays it; &watch=<user id|creator> watches a time
  *
  * Each page load runs one game. Physics always advances in FIXED_TIMESTEP
  * steps (deterministic); rendering runs at the display rate and interpolates
@@ -47,7 +48,9 @@ import { LevelEditor } from './editor/editor.js';
 import { LevelMode } from './modes/levelMode.js';
 import { decodeLevelCode, levelHash } from './level/share.js';
 import { getClient, onlineConfigured, returningFromSignIn } from './online/supabase.js';
-import { fetchLevel, recordClear, recordPlay } from './online/levels.js';
+import { fetchLevel, keepPendingTime, recordClear, recordPlay, submitLevelTime, timeRun } from './online/levels.js';
+import { showLevelBrowser, showLevelPage } from './online/browser.js';
+import { currentUser } from './online/supabase.js';
 import { parseLevel } from './level/format.js';
 import { load } from './core/storage.js';
 
@@ -106,24 +109,41 @@ if (params.has('editor')) {
     uiRoot.querySelector('p').textContent = `That level link doesn't work: ${err.message}`;
     uiRoot.querySelector('button').addEventListener('click', goToMenu);
   }
-} else if (params.has('levelId')) {
-  // A published level.
+} else if (params.has('levels')) {
+  // The online level browser.
   canvas.hidden = true;
-  const panel = showPanel('Loading the level…');
+  showLevelBrowser(uiRoot, { onMenu: goToMenu });
+} else if (params.has('levelId') && (params.has('play') || params.has('watch'))) {
+  // Play a published level, or watch a time posted on it (back to its page after).
+  canvas.hidden = true;
+  const id = params.get('levelId');
+  const watch = params.get('watch');
+  const panel = showPanel(watch ? 'Loading the replay…' : 'Loading the level…');
+  const back = () => {
+    location.search = `levelId=${encodeURIComponent(id)}`;
+  };
   getClient()
-    .then((client) => {
+    .then(async (client) => {
       if (!client) throw new Error("Online levels aren't set up in this copy of the game.");
-      return fetchLevel(client, params.get('levelId')).then(({ level, version }) => {
-        panel.remove();
-        canvas.hidden = false;
-        recordPlay(client, level.id);
-        runGame(null, null, { level, online: { client, id: level.id, version } });
-      });
+      const { level, version } = await fetchLevel(client, id);
+      const rec = watch ? await decodeRunCode(await timeRun(client, id, version, watch)) : null;
+      panel.remove();
+      canvas.hidden = false;
+      if (!rec) recordPlay(client, level.id);
+      runGame(rec, null, { level, online: { client, id: level.id, version }, onExit: back });
     })
     .catch((err) => {
       panel.remove();
-      showPanel(`That level can't be opened: ${err.message}`, true);
+      showPanel(`${watch ? "That replay can't be shown" : "That level can't be opened"}: ${err.message}`, true);
     });
+} else if (params.has('levelId')) {
+  // A published level's page.
+  canvas.hidden = true;
+  showLevelPage(uiRoot, params.get('levelId'), {
+    onBack: () => {
+      location.search = 'levels';
+    },
+  });
 } else if (params.has('infinite') && !params.get('seed')) {
   goToInfinite(); // give the run a seed in the URL (so it can be replayed/shared)
 } else if (params.has('seed') || params.has('daily') || params.has('infinite') || params.get('level') === 'test') {
@@ -225,7 +245,7 @@ function runGame(replay = null, party = null, custom = null) {
   touch.setButtonEnabled('item', false);
 
   const makeMode = () => {
-    if (replay) return modeFor(replay, { worker: true });
+    if (replay) return modeFor(replay, { worker: true, level: custom?.level });
     if (party) {
       // The race: everyone on the room's mode and seed; the stage clock runs from the start.
       const { mode: m, seed } = party.room.state;
@@ -253,6 +273,7 @@ function runGame(replay = null, party = null, custom = null) {
   let race = null;
   const hud = new Hud(uiRoot, { title, onMenu: () => (race ? race.keydown({ code: 'Escape' }, game) : leave()) });
   if (custom?.test) hud.setTestMode();
+  else if (custom) hud.setGoalHint(custom.online ? 'R try again · Esc back to the level page' : 'R try again · Esc menu');
   if (party) hud.setPartyMode();
   document.title = `Bonkers · ${title}`;
   if (game.level.report) console.info('[bonkers] stage generated', game.level.report);
@@ -295,9 +316,18 @@ function runGame(replay = null, party = null, custom = null) {
         .catch((err) => console.warn('[bonkers] could not save the run', err));
     }
   }
-  /** A custom level was finished: the editor's test play reports a clear that counts for publishing. */
+  /**
+   * A custom level was finished: a published level counts the clear (once per
+   * visit) and posts the time; the editor's test play reports a clear that
+   * counts for publishing.
+   */
+  let clearCounted = false;
   function customLevelCleared(rec) {
-    if (custom.online) recordClear(custom.online.client, custom.online.id);
+    if (custom.online) {
+      if (!clearCounted) recordClear(custom.online.client, custom.online.id);
+      clearCounted = true;
+      postOnlineTime(rec);
+    }
     if (!custom.test) return;
     if (custom.from || rec.debug || rec.config === 'tuned') {
       hud.toast(custom.from ? 'Cleared from the cursor: play from the start to publish' : "Debug or tuning used: this clear can't be used to publish");
@@ -309,6 +339,27 @@ function runGame(replay = null, party = null, custom = null) {
         hud.toast('Cleared! This level can be published now');
       })
       .catch((err) => console.warn('[bonkers] could not record the clear', err));
+  }
+  /** A published level's leaderboard: post the time (or keep it on this device until the player signs in). */
+  async function postOnlineTime(rec) {
+    if (rec.debug || rec.config === 'tuned') {
+      hud.toast("Debug or tuning used: this time isn't posted");
+      return;
+    }
+    const { client, id, version } = custom.online;
+    try {
+      const entry = { id, version, time: rec.result.time, run: await encodeRunCode(rec), name: profile.name, at: Date.now() };
+      if (!(await currentUser())) {
+        keepPendingTime(entry);
+        hud.toast('Sign in on the level page to post this time', 3);
+        return;
+      }
+      const best = await submitLevelTime(client, entry);
+      hud.toast(best < entry.time - 1e-9 ? `Your best stays ${formatTime(best)}` : `Time posted: ${formatTime(entry.time)}`, 3);
+    } catch (err) {
+      console.warn('[bonkers] could not post the time', err);
+      hud.toast(`Couldn't post the time: ${err.message}`, 4);
+    }
   }
   const runUrl = (code) => `${location.origin}${location.pathname}?run=${code}`;
   hud.onRunAction = async (action) => {
@@ -326,6 +377,7 @@ function runGame(replay = null, party = null, custom = null) {
   };
   hud.onReplayAction = (action) => {
     if (action === 'restart') restartReplay();
+    else if (action === 'play' && custom?.online) location.search = `levelId=${encodeURIComponent(custom.online.id)}&play=1`;
     else if (action === 'play') location.search = replay.mode === 'infinite' ? `infinite=1&seed=${encodeURIComponent(replay.seed)}` : replay.mode === 'daily' ? 'daily=1' : `seed=${encodeURIComponent(replay.seed)}`;
     else replaySpeed = Number(action);
   };

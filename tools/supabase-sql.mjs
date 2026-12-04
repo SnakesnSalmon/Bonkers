@@ -23,6 +23,12 @@ const num = (v) => String(v);
 const range = ([lo, hi]) => `${num(lo)} and ${num(hi)}`;
 const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+// Whether a level (its level_json, as SQL) changes rules: any rule set, or a
+// stage width other than the game's own or a new level's (level/format.js changedRules).
+const rulesChanged = (json) =>
+  `(coalesce(${json} -> 'rules', '{}'::jsonb) not in ('{}'::jsonb, 'null'::jsonb)
+      or (${json} ->> 'stageWidth')::double precision not in (${C.world.STAGE_WIDTH}, ${C.editor.EDITOR_NEW_LEVEL_STAGE_WIDTH}))`;
+
 export function buildSchemaSql() {
   const E = C.editor;
   const O = C.online;
@@ -96,6 +102,14 @@ create index if not exists levels_new on public.levels (status, created_at desc)
 create index if not exists levels_popular on public.levels (status, plays desc);
 create index if not exists levels_top on public.levels (status, likes desc);
 create index if not exists levels_author on public.levels (author_id, created_at desc);
+
+-- (10e) For the level browser's filters, kept by the database itself: the
+-- stage height (length) and the share of plays that reach the goal
+-- (difficulty; empty until the level has been played).
+alter table public.levels add column if not exists stage_height double precision
+  generated always as ((level_json ->> 'stageHeight')::double precision) stored;
+alter table public.levels add column if not exists clear_rate double precision
+  generated always as (case when plays > 0 then least(1, clears::double precision / plays) end) stored;
 
 -- One like per user per level.
 create table if not exists public.likes (
@@ -392,8 +406,7 @@ begin
     new.name := new.level_json ->> 'name';
     new.description := coalesce(new.level_json ->> 'description', '');
     new.format_version := (new.level_json ->> 'formatVersion')::int;
-    new.rules_changed := coalesce(new.level_json -> 'rules', '{}'::jsonb) not in ('{}'::jsonb, 'null'::jsonb)
-      or (new.level_json ->> 'stageWidth')::double precision <> ${C.world.STAGE_WIDTH};
+    new.rules_changed := ${rulesChanged('new.level_json')};
     new.updated_at := now();
   end if;
 
@@ -409,6 +422,9 @@ $$;
 drop trigger if exists levels_guard on public.levels;
 create trigger levels_guard before insert or update on public.levels
   for each row execute function private.levels_guard();
+-- Bring the flag on levels already saved up to date (when the rule above changes).
+update public.levels set rules_changed = ${rulesChanged('level_json')}
+  where rules_changed is distinct from ${rulesChanged('level_json')};
 
 -- Like counts.
 create or replace function private.count_likes() returns trigger
@@ -442,6 +458,21 @@ $$;
 drop trigger if exists count_reports on public.reports;
 create trigger count_reports after insert or update or delete on public.reports
   for each row execute function private.count_reports();
+
+-- (10e) After an admin deletes a time: the level's best time is the best one left.
+create or replace function private.refresh_best_time() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.levels l set
+    best_time = (select t.time from public.level_times t where t.level_id = l.id and t.level_version = l.version order by t.time, t.created_at limit 1),
+    best_time_player = (select t.player_name from public.level_times t where t.level_id = l.id and t.level_version = l.version order by t.time, t.created_at limit 1)
+    where l.id = old.level_id;
+  return null;
+end
+$$;
+drop trigger if exists refresh_best_time on public.level_times;
+create trigger refresh_best_time after delete on public.level_times
+  for each row execute function private.refresh_best_time();
 
 -- ---------------------------------------------------------------------
 -- Functions the game calls (Supabase "RPC")
@@ -540,6 +571,9 @@ create policy "likes: remove own" on public.likes for delete to authenticated
 drop policy if exists "times: read" on public.level_times;
 create policy "times: read" on public.level_times for select
   using (exists (select 1 from public.levels l where l.id = level_id));
+drop policy if exists "times: admin delete" on public.level_times;
+create policy "times: admin delete" on public.level_times for delete to authenticated
+  using (private.is_admin());
 
 -- Reports: one per player per level; you see your own, admins see and resolve all.
 drop policy if exists "reports: add own" on public.reports;
@@ -558,6 +592,7 @@ create policy "reports: admin delete" on public.reports for delete to authentica
 -- Table access for the website's roles (row level security above still decides which rows).
 grant select on public.levels, public.level_times to anon, authenticated;
 grant insert, update, delete on public.levels to authenticated;
+grant delete on public.level_times to authenticated;
 grant select, insert, delete on public.likes to authenticated;
 grant select, insert, update, delete on public.reports to authenticated;
 grant execute on function private.is_admin() to anon, authenticated;

@@ -81,7 +81,7 @@ test('the committed supabase/schema.sql is up to date with config.js', async () 
 
 test('upload: signed in only; the server owns the author, counters, status and copies', async () => {
   await rejects(upload(null), /permission denied|row-level security|Sign in/);
-  const row = await upload(ALICE, level({ rules: { gravity: 30 } }), { plays: 999, likes: 50, status: 'hidden', version: 7, author_id: BOB, name: 'Spoofed' });
+  const row = await upload(ALICE, level({ rules: { gravity: 40 } }), { plays: 999, likes: 50, status: 'hidden', version: 7, author_id: BOB, name: 'Spoofed' });
   assert.equal(row.author_id, ALICE);
   assert.deepEqual([row.plays, row.likes, row.version, row.status], [0, 0, 1, 'published']);
   assert.equal(row.name, 'Drop zone', 'name comes from the level itself');
@@ -94,6 +94,14 @@ test('upload: signed in only; the server owns the author, counters, status and c
   assert.equal(seen.length, 1);
   const plain = await upload(BOB, level({ stageWidth: C.world.STAGE_WIDTH }));
   assert.equal(plain.rules_changed, false, 'the default stage width and no rules: not custom');
+  const fresh = await upload(BOB, level({ stageWidth: C.editor.EDITOR_NEW_LEVEL_STAGE_WIDTH }));
+  assert.equal(fresh.rules_changed, false, "a new level's width is not custom either");
+  const wide = await upload(BOB, level({ stageWidth: 80 }));
+  assert.equal(wide.rules_changed, true, 'any other width is');
+  // Running the schema again fixes the flag on levels saved under an older rule.
+  await q('update public.levels set rules_changed = true where id = $1', [fresh.id]);
+  await db.exec(buildSchemaSql());
+  assert.equal((await q('select rules_changed from public.levels where id = $1', [fresh.id]))[0].rules_changed, false);
 });
 
 test('server-side checks match the loader: bad levels and text are refused', async () => {
@@ -190,6 +198,36 @@ test('likes: one per player, counted; reports: enough from different players hid
   await as(DAVE, () => q(`update public.reports set resolved = true where level_id = $1`, [row.id]));
   await as(DAVE, () => q(`update public.levels set status = 'published' where id = $1`, [row.id]));
   assert.deepEqual((await q('select status, reports from public.levels where id = $1', [row.id]))[0], { status: 'published', reports: 0 });
+});
+
+test('10e: browser columns (length, clear rate); admins delete times and the best time is worked out again', async () => {
+  const row = await upload(ALICE, level({ stageHeight: 40 }));
+  assert.equal(row.stage_height, 40);
+  assert.equal(row.clear_rate, null, 'no plays yet');
+  for (let i = 0; i < 4; i++) await as(null, () => q('select public.record_play($1)', [row.id]));
+  await as(null, () => q('select public.record_clear($1)', [row.id]));
+  assert.equal((await q('select clear_rate from public.levels where id = $1', [row.id]))[0].clear_rate, 0.25);
+  // Filters work for anyone, like the browser sends them.
+  assert.ok((await as(null, () => q('select id from public.levels where stage_height < 100 and clear_rate < 0.5'))).some((r) => r.id === row.id));
+  // Players can't write the computed columns.
+  await rejects(as(ALICE, () => q('update public.levels set clear_rate = 1 where id = $1', [row.id])), /generated|cannot|only be updated to DEFAULT/);
+
+  const submit = (uid, t, name) => as(uid, () => q(`select public.submit_time($1, 1, $2, 'r1.x', $3)`, [row.id, t, name]));
+  await submit(BOB, 5, 'Bob');
+  await submit(CAROL, 4, 'Carol');
+  assert.equal((await q('select best_time_player from public.levels where id = $1', [row.id]))[0].best_time_player, 'Carol');
+  // Not an admin: nothing is deleted.
+  await as(BOB, () => q('delete from public.level_times where level_id = $1 and user_id = $2', [row.id, CAROL]));
+  assert.equal((await q('select count(*)::int as n from public.level_times where level_id = $1', [row.id]))[0].n, 2);
+  // An admin (DAVE, made admin above) deletes Carol's time: Bob's is the best now.
+  await q(`insert into private.admins values ($1) on conflict do nothing`, [DAVE]);
+  await as(DAVE, () => q('delete from public.level_times where level_id = $1 and user_id = $2', [row.id, CAROL]));
+  assert.deepEqual((await q('select best_time, best_time_player from public.levels where id = $1', [row.id]))[0], { best_time: 5, best_time_player: 'Bob' });
+  await as(DAVE, () => q('delete from public.level_times where level_id = $1', [row.id]));
+  assert.deepEqual((await q('select best_time, best_time_player from public.levels where id = $1', [row.id]))[0], { best_time: null, best_time_player: null });
+  // An admin hides a level that nobody reported, and the browser's Reports tab finds it.
+  await as(DAVE, () => q(`update public.levels set status = 'hidden' where id = $1`, [row.id]));
+  assert.ok((await as(DAVE, () => q(`select id from public.levels where reports > 0 or status = 'hidden'`))).some((r) => r.id === row.id));
 });
 
 test('times: signed in only, best per player per version; plays count without an account', async () => {

@@ -203,9 +203,9 @@ Playing and sharing levels by link or code work without any of this.
    - Both are meant to be public. **Never** put the *secret* or *service_role*
      key in the game. Row level security in the database decides what each
      player may do.
-5. **Make yourself an admin** (for moderation in 10e). Sign in once in the game
-   (editor → Publish → email link), then run this in the SQL Editor with your
-   own address:
+5. **Make yourself an admin** (for moderation). Sign in once in the game
+   (Levels → Sign in, or editor → Publish), then run this in the SQL Editor
+   with your own address:
 
    ```sql
    insert into private.admins (user_id) select id from auth.users where email = 'you@example.com';
@@ -215,6 +215,19 @@ Playing and sharing levels by link or code work without any of this.
    - Authentication → Sign In / Providers → Google. It needs an OAuth client
      from Google Cloud; the page links to Supabase's guide.
    - Then set `online.ONLINE_GOOGLE_SIGN_IN` to `true`.
+
+**Moderation (admins).** Signed in as an admin, the level browser has a
+**Reports** tab (reported or hidden levels), and every level page has an
+**Admin** box: its reports, Hide / Unhide, Mark reports reviewed, and Delete
+level, plus a Delete button on each leaderboard time. A level with
+`LEVEL_REPORT_HIDE_THRESHOLD` open reports from different players hides
+itself until you look at it. The same can be done in the SQL Editor, e.g.
+`update public.levels set status = 'published' where id = '...';`
+
+**After a game update that changes `supabase/schema.sql`** (10e did: new
+columns for the browser's filters), run the whole file again in the SQL
+Editor *before* pushing the game. It only adds what's missing; no data is
+lost.
 
 Free projects pause after about a week with no use; open the dashboard to
 wake one up. If publishing says *permission denied* or *relation does not
@@ -472,7 +485,42 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
       enough reports hide a level.
     - `tests/supabase.test.mjs` runs all of it in PGlite (Postgres in
       WebAssembly, a dev-only dependency).
-  - `?levelId=<id>` plays a published level and counts plays and clears.
+  - Published levels open on their own page (see 10e).
+- **10e, the level browser** (`online/browser.js`, main menu → **Levels**):
+  - **Browser** (`?levels`): tabs Popular (plays), New, Top rated (likes),
+    My levels (yours, hidden ones too) and Liked; admins also get Reports.
+    Search matches the name or author; filters for custom rules, length
+    (stage height: `LEVEL_LENGTH_SHORT_MAX` / `LEVEL_LENGTH_LONG_MIN`) and
+    difficulty (share of plays that reach the goal:
+    `LEVEL_EASY_CLEAR_RATE` / `LEVEL_HARD_CLEAR_RATE`, only after
+    `LEVEL_DIFFICULTY_MIN_PLAYS` plays). `LEVEL_BROWSER_PAGE_SIZE` per page.
+    The tab, search, filters and page stay in the address, so Back returns to
+    the same list.
+  - **Cards** show the name, author, likes, plays, clear rate, best time, tags
+    and a "Custom rules" badge (its list on hover or tap). A stage width counts
+    as a custom rule only if it is neither the game's (240) nor a new level's
+    (`EDITOR_NEW_LEVEL_STAGE_WIDTH`, 60). The preview is drawn
+    from the level itself (`online/preview.js`); tall levels are cut into
+    side-by-side columns.
+  - **Level page** (`?levelId=<id>`): Play (`&play=1`), Like, Copy link,
+    Report (offensive / broken / spam, with a note), Watch the creator's clear,
+    and the leaderboard of the current version (top
+    `LEVEL_LEADERBOARD_SIZE`; Watch any time: `&watch=<user id>`). Your own
+    best and rank show even outside the top. The author can open the level in
+    the editor (it goes into My levels, linked, so Publish updates it) or
+    delete it.
+  - **Times:** finishing a published level posts the time and its recording
+    when signed in (best per player per version, via `submit_time`). Signed
+    out, the best clear is kept on the device and the level page offers to
+    post it after signing in. Debug or tuned runs aren't posted. Plays count
+    each start; a clear counts once per visit.
+  - **Database additions:** `stage_height` and `clear_rate` columns that the
+    database computes itself, admins can delete times (the level's best time
+    is worked out again), and the browser's queries never fetch the
+    recordings (they can be big) until you press Watch.
+  - **Sign-in** is one shared block (`online/account.js`) in the browser, the
+    level page and the Publish dialog.
+  - Not yet: "Race with friends" (custom levels in parties) is 10f.
 
 ## Design notes (Milestone 8)
 

@@ -172,6 +172,12 @@ export class Hud {
     for (const el of this.root.querySelectorAll('.hud-goal small')) el.textContent = 'R try again · Esc back to the editor';
   }
 
+  /** The goal banner's hint line (custom levels). */
+  setGoalHint(text) {
+    for (const el of this.root.querySelectorAll('.hud-goal small')) el.textContent = text;
+    this.root.querySelector('[data-rp=play]').textContent = 'Play this level';
+  }
+
   /** Results-screen buttons (watch / copy the replay of the attempt that just ended). */
   setRunActions(visible) {
     if (this.runEl.hidden === !visible) return;

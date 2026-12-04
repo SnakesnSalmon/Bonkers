@@ -142,10 +142,13 @@ export function sanitizeRules(raw, warnings = []) {
   return out;
 }
 
-/** The rules (and stage width) a level changes from the game's defaults: [{key, label, value}]. */
+/** Stage widths that are not a custom rule: the game's own and a new level's. */
+export const plainStageWidth = (w) => w === C.world.STAGE_WIDTH || w === E().EDITOR_NEW_LEVEL_STAGE_WIDTH;
+
+/** The rules (and stage width) a level changes from the defaults: [{key, label, value}]. */
 export function changedRules(level) {
   const list = Object.entries(level.rules ?? {}).map(([key, value]) => ({ key, label: RULES[key]?.label ?? key, value }));
-  if (level.stageWidth !== C.world.STAGE_WIDTH) list.unshift({ key: 'stageWidth', label: 'Stage width', value: level.stageWidth });
+  if (!plainStageWidth(level.stageWidth)) list.unshift({ key: 'stageWidth', label: 'Stage width', value: level.stageWidth });
   return list;
 }
 
