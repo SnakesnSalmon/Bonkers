@@ -602,6 +602,8 @@ export const CONFIG = {
     DEBUG_SHOW_CONTACTS: false, // draw the ground normal under the ball
     DEBUG_SHOW_PATHS: false, // generator overlay: path guides + validated trajectories (toggle with G)
     FLIGHT_SPEED: 30, // debug flight (toggle with F): units/second in each direction
+    FLIGHT_PRESSES: 5, // (added) quick F presses to turn debug flight on (one press turns it off)
+    FLIGHT_PRESS_WINDOW: 1, // (added) seconds: at most this long between those presses
     DEBUG_PERK_MENU: true, // (added) P / the ✚ button: give yourself any perk (runs using it aren't recorded)
     TEST_RESPAWN_FALL_MARGIN: 25, // falling this far below the level's bottom respawns the ball
     // The hand-made test level (?level=test) is laid out for a 60-wide stage

@@ -86,7 +86,7 @@ prints generation reports (platforms, paths, branches, merges, shortcuts, time).
 | New random seed (Stage or Infinite) | N | (main menu) |
 | Map view (zoomed out; scroll or drag to look around, Shift+scroll sideways) | M | — |
 | Generator overlay (paths, trajectories) | G | — |
-| Debug flight: float through platforms, steer with move/jump/down (`debug.FLIGHT_SPEED`) | F | — |
+| Debug flight: float through platforms, steer with move/jump/down (`debug.FLIGHT_SPEED`); on: F 5 times quickly (`FLIGHT_PRESSES`, `FLIGHT_PRESS_WINDOW`), off: F once | F ×5 | — |
 | Tuning panel | ` (backquote) | ⚙ button |
 | Debug perk menu: give yourself any perk/stacks; pauses the game; runs using it aren't recorded (`debug.DEBUG_PERK_MENU`) | P | ✚ button |
 | Use item (Checkpoint: plant / Platform: place / Rope: fire or let go) | E / Shift | ITEM |

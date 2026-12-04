@@ -2,8 +2,9 @@
  * Game audio (Web Audio API, no sound files). Presentation only: nothing here
  * affects the simulation.
  *
- * Whoosh: looped noise -> band-pass filter -> flutter (LFO on the volume) ->
- * volume -> master. As the ball falls faster than DANGER_WARNING_RATIO of the
+ * Whoosh: endless noise (audio/noiseWorklet.js; never a loop, so a long fall
+ * doesn't repeat itself) -> band-pass filter -> flutter (LFO on the volume) ->
+ * volume -> master. Browsers without AudioWorklet get a looped noise buffer. As the ball falls faster than DANGER_WARNING_RATIO of the
  * lethal impact speed, the whoosh fades in, its pitch rises and the flutter
  * speeds up, reaching full strength at DANGER_FULL_RATIO.
  *
@@ -13,7 +14,7 @@
 import { CONFIG as C } from '../config.js';
 import { Rng } from '../core/rng.js';
 
-const NOISE_SECONDS = 2; // length of the looped noise buffer
+const NOISE_SECONDS = 2; // length of the looped noise buffer (only without AudioWorklet)
 const NOISE_SEED = 0x5eed; // noise samples come from the seeded Rng, never Math.random()
 
 export class AudioManager {
@@ -44,18 +45,31 @@ export class AudioManager {
     this.buildWhoosh();
   }
 
-  buildWhoosh() {
+  /** Endless noise into `dest`: the worklet, or (no AudioWorklet support) a looped buffer. */
+  async startNoise(dest) {
     const ctx = this.ctx;
+    try {
+      await ctx.audioWorklet.addModule(new URL('./noiseWorklet.js', import.meta.url).href);
+      const node = new AudioWorkletNode(ctx, 'bonkers-noise', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { seed: NOISE_SEED } });
+      node.connect(dest);
+      return;
+    } catch {
+      // no AudioWorklet (old browser, or not a secure page): fall back to a loop
+    }
     const length = Math.round(ctx.sampleRate * NOISE_SECONDS);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     const rng = new Rng(NOISE_SEED);
     for (let i = 0; i < length; i++) data[i] = rng.next() * 2 - 1;
-
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
     noise.loop = true;
+    noise.connect(dest);
+    noise.start();
+  }
 
+  buildWhoosh() {
+    const ctx = this.ctx;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
 
@@ -70,8 +84,8 @@ export class AudioManager {
     const volume = ctx.createGain();
     volume.gain.value = 0;
 
-    noise.connect(filter).connect(flutter).connect(volume).connect(this.master);
-    noise.start();
+    filter.connect(flutter).connect(volume).connect(this.master);
+    this.startNoise(filter);
     lfo.start();
     this.whoosh = { filter, lfo, lfoDepth, volume };
   }

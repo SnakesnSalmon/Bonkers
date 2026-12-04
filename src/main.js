@@ -519,6 +519,8 @@ function runGame(replay = null, party = null, custom = null, opts = {}) {
   hud.onPerksClick = togglePerkMenu;
 
   // Non-gameplay keys: menu, tuning panel, new seed, map view, path overlay, flight.
+  let flyPresses = 0; // F presses in a row toward turning flight on
+  let lastFlyPress = -Infinity;
   window.addEventListener('keydown', (e) => {
     if (e.repeat || e.target?.tagName === 'INPUT') return;
     if (race) {
@@ -564,7 +566,20 @@ function runGame(replay = null, party = null, custom = null, opts = {}) {
     } else if (e.code === 'KeyG') {
       C.debug.DEBUG_SHOW_PATHS = !C.debug.DEBUG_SHOW_PATHS;
     } else if (e.code === 'KeyF') {
-      game.player.setFlying(!game.player.flying);
+      // Debug flight: FLIGHT_PRESSES quick presses turn it on (so a stray F
+      // doesn't spoil a run); one press turns it off.
+      const now = performance.now();
+      if (game.player.flying) {
+        game.player.setFlying(false);
+        flyPresses = 0;
+      } else {
+        flyPresses = now - lastFlyPress <= C.debug.FLIGHT_PRESS_WINDOW * 1000 ? flyPresses + 1 : 1;
+        if (flyPresses >= C.debug.FLIGHT_PRESSES) {
+          game.player.setFlying(true);
+          flyPresses = 0;
+        }
+      }
+      lastFlyPress = now;
     }
   });
 

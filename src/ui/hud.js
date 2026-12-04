@@ -70,7 +70,7 @@ export class Hud {
         <button type="button" data-pause="menu">Main menu</button>
       </div>
       <div class="hud-toast" hidden></div>
-      <div class="hud-hint">A/D move · Space jump (hold = higher) · E item · R restart · Esc menu · M map · G paths · F fly · P perks · \` tuning</div>
+      <div class="hud-hint">A/D move · Space jump (hold = higher) · E item · R restart · Esc menu · M map · G paths · F×5 fly · P perks · \` tuning</div>
     `;
     parent.appendChild(this.root);
     const $ = (sel) => this.root.querySelector(sel);
@@ -169,7 +169,7 @@ export class Hud {
 
   /** The editor's test play: Esc goes back to the editor; I shows impact speeds. */
   setTestMode() {
-    this.root.querySelector('.hud-hint').textContent = 'Testing · Esc back to the editor · R restart · I impact speeds · F fly · M map';
+    this.root.querySelector('.hud-hint').textContent = 'Testing · Esc back to the editor · R restart · I impact speeds · F×5 fly · M map';
     for (const el of this.root.querySelectorAll('.hud-goal small')) el.textContent = 'R try again · Esc back to the editor';
   }
 
