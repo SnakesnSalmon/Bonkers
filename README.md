@@ -260,6 +260,7 @@ src/
   input/                  InputFrame per tick; keyboard + multi-touch sources
   level/level.js          builds platform bodies + wrap ghost bodies
   level/testLevel.js      hand-made test level (?level=test)
+  level/seedLevel.js      a seed's stage as an editable level (editor: New → from a seed)
   level/generator/        seeded stage generator:
     stageGenerator.js       paths, branch/cross/merge, side-by-side, momentum gaps, shortcuts, goal, validation
     infiniteGenerator.js    the same generator streamed chunk by chunk, with the difficulty ramp
@@ -401,7 +402,7 @@ vendor/                   Planck.js 1.5.1, polygon-clipping 0.15.7 (+ splaytree,
   now runs only up to `EXACT_DECOMP_MAX_REFLEX` corners, and plain
   triangulation covers the rest.
 
-## Design notes (Milestone 10: level editor, in progress)
+## Design notes (Milestone 10: level editor)
 
 See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g).
 
@@ -559,6 +560,15 @@ See [level-editor-prompt.md](level-editor-prompt.md) for the plan (steps 10a-10g
     `PARTY_MESSAGE_OVERHEAD_BYTES` (Colyseus' default, 4 KB, is too small for
     a level). A bigger message closes that player's connection, so the game
     checks the size before sending.
+- **10g, open a seed in the editor** (`level/seedLevel.js`):
+  - In the editor, **New** offers a blank level or **Start from a seed**: it
+    makes the stage that seed gives in Stage mode as a level you can change,
+    named "Seed <seed> (edited)", with `sourceSeed` recorded. Undo brings back
+    the level that was open.
+  - While playing a seed or the Daily, the pause menu (Esc) has **Open in
+    editor** (`?editor&seed=<seed>`, plus `&daily=1` for the Daily's shorter
+    length). An unsaved draft that was open in the editor is kept in My
+    levels first.
 - **Online Daily and Infinite leaderboards** (main menu → **Leaderboards**,
   `?leaderboards`; `online/boards.js` the screen, `online/scores.js` the
   queries; table `run_scores`, written only by `submit_score`):

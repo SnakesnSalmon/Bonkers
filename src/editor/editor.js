@@ -27,6 +27,7 @@ import { CONFIG as C } from '../config.js';
 import { load, save } from '../core/storage.js';
 import { LevelError, RULES, changedRules, parseLevel, sanitizeRules, stageWidthOk, clampStageWidth } from '../level/format.js';
 import { decodeLevelCode, encodeLevelCode, levelFileName, levelLink } from '../level/share.js';
+import { seedLevel } from '../level/seedLevel.js';
 import { MODIFIERS } from '../modifiers/definitions.js';
 import { ITEMS } from '../items/definitions.js';
 import { afterSignInLink, openPublish, rememberClear } from './publish.js';
@@ -96,16 +97,51 @@ export class LevelEditor {
       history.replaceState(null, '', `${location.pathname}?editor`);
       this.openFromMyLevels(openId);
     }
+    // ?editor&seed=<seed>[&daily=1]: a stage's "Open in editor" (10g).
+    const seed = new URLSearchParams(location.search).get('seed');
+    if (seed && !openId) {
+      const daily = new URLSearchParams(location.search).get('daily') === '1';
+      history.replaceState(null, '', `${location.pathname}?editor`);
+      setTimeout(() => this.openSeed(seed, { daily, keepDraft: true }), 0); // after the first paint
+    }
+  }
+
+  /**
+   * Keep the current draft in My levels (before opening another level) if it isn't saved there.
+   * @returns {boolean} whether it was kept just now (a toast says so unless quiet)
+   */
+  keepDraft(quiet = false) {
+    const saved = this.localId && JSON.stringify(this.myLevels()[this.localId]?.level) === JSON.stringify(this.level);
+    const blank = JSON.stringify(this.level) === JSON.stringify(newLevel());
+    const kept = !saved && !blank && this.saveToMyLevels(true);
+    if (kept && !quiet) this.toast('Your previous draft was kept in My levels', 3);
+    return kept;
   }
 
   /** Open a My levels entry, first keeping the current draft in My levels if it isn't saved there. */
   openFromMyLevels(id) {
     const entry = this.myLevels()[id];
     if (!entry || id === this.localId) return;
-    const saved = this.localId && JSON.stringify(this.myLevels()[this.localId]?.level) === JSON.stringify(this.level);
-    const blank = JSON.stringify(this.level) === JSON.stringify(newLevel());
-    if (!saved && !blank && this.saveToMyLevels(true)) this.toast('Your previous draft was kept in My levels', 3);
+    this.keepDraft();
     this.openLevel(entry.level, id);
+  }
+
+  /**
+   * Open a seed's generated stage as a new, editable level ("Seed <seed> (edited)").
+   * @returns {boolean} whether it opened (failures are shown as a toast)
+   */
+  openSeed(seed, { daily = false, keepDraft = false } = {}) {
+    let res;
+    try {
+      res = seedLevel(seed, { daily });
+    } catch (err) {
+      this.toast(err instanceof LevelError ? err.message : `Couldn't make that stage: ${err.message}`, 4);
+      return false;
+    }
+    const kept = keepDraft && this.keepDraft(true);
+    this.openLevel(res.level);
+    this.toast(`Opened seed ${res.level.sourceSeed}${kept ? ' (your previous draft is in My levels)' : ': Save keeps it in My levels'}`, 4);
+    return true;
   }
 
   get level() {
@@ -414,9 +450,7 @@ export class LevelEditor {
         this.changed();
         break;
       case 'new':
-        if (window.confirm('Start a new level? (Undo can bring this one back.)')) {
-          this.openLevel(newLevel());
-        }
+        this.openNew();
         break;
       case 'copy':
         if (sel.length) {
@@ -672,6 +706,43 @@ export class LevelEditor {
   closeModal() {
     this.modalEl?.remove();
     this.modalEl = null;
+  }
+
+  /** New: a blank level, or a seed's generated stage to edit (10g). Undo brings the old one back. */
+  openNew() {
+    const body = this.modal(
+      'New level',
+      `<div class="ed-row"><button type="button" data-new="blank">Blank level</button></div>
+       <h3>Start from a seed</h3>
+       <p class="ed-dim">The stage that seed makes in Stage mode, as a level you can change.</p>
+       <div class="ed-row"><input data-new="seed" maxlength="32" placeholder="Seed, e.g. 4242" /><button type="button" data-new="open">Open seed</button></div>
+       <p class="ed-dim">Undo brings back the level you have open now.</p>`,
+    );
+    const input = body.querySelector('[data-new=seed]');
+    const fromSeed = () => {
+      const btn = body.querySelector('[data-new=open]');
+      btn.disabled = true;
+      btn.textContent = 'Making the stage…';
+      // Let the button repaint before the (blocking) generation.
+      setTimeout(() => {
+        if (this.openSeed(input.value)) this.closeModal();
+        else {
+          btn.disabled = false;
+          btn.textContent = 'Open seed';
+        }
+      }, 30);
+    };
+    body.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-new]')?.dataset.new;
+      if (act === 'blank') {
+        this.openLevel(newLevel());
+        this.closeModal();
+      } else if (act === 'open') fromSeed();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') fromSeed();
+    });
+    input.focus();
   }
 
   openMyLevels() {

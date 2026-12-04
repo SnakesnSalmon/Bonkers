@@ -8,7 +8,7 @@
  *   ?level=test      the hand-made test level
  *   ?run=<code>      watch a recorded run (replay/runs.js share code)
  *   ?party=CODE      a party (lobby, then races in this same page); ?party=new creates one
- *   ?editor          the level editor
+ *   ?editor          the level editor (&seed=abc[&daily=1]: that stage, as a level to edit)
  *   ?level=<code>    play a shared custom level (level/share.js); ?level=test is the old test level
  *   ?test=1          the editor's test play (the level comes from this device; Esc returns)
  *   ?levels          the online level browser (online/browser.js; &tab=, &q=, filters, &page=)
@@ -468,8 +468,11 @@ function runGame(replay = null, party = null, custom = null, opts = {}) {
     hud.setPaused(paused);
     if (paused) input.releaseAll();
   };
+  // Stage mode (a seed or the Daily): the pause menu can open the stage in the editor (10g).
+  hud.setPauseEditor(mode.name === 'stage' && !party && !replay);
   hud.onPauseAction = (action) => {
     if (action === 'menu') goToMenu();
+    if (action === 'editor') location.search = `editor&seed=${encodeURIComponent(mode.seed)}${mode.daily ? '&daily=1' : ''}`;
     setPaused(false);
     if (action === 'restart') forceRestart = true;
   };

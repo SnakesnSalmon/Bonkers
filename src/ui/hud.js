@@ -66,6 +66,7 @@ export class Hud {
         <div class="hud-paused-title">PAUSED</div>
         <button type="button" data-pause="resume">Resume <small>Esc</small></button>
         <button type="button" data-pause="restart">Restart <small>R</small></button>
+        <button type="button" data-pause="editor" hidden title="This stage as a level you can change">Open in editor</button>
         <button type="button" data-pause="menu">Main menu</button>
       </div>
       <div class="hud-toast" hidden></div>
@@ -190,6 +191,11 @@ export class Hud {
     if (text === null) return;
     this.set(this.replayTextEl, 'replay', text);
     for (const b of this.replayEl.querySelectorAll('[data-rp]')) b.classList.toggle('active', b.dataset.rp === String(speed));
+  }
+
+  /** Show the pause menu's "Open in editor" (Stage mode: the seed as an editable level). */
+  setPauseEditor(on) {
+    this.pausedEl.querySelector('[data-pause=editor]').hidden = !on;
   }
 
   setPaused(paused) {
